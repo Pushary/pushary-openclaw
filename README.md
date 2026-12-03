@@ -1,5 +1,22 @@
 # @pushary/openclaw
 
+Approve your OpenClaw agent's risky tool calls from your phone. The call runs only after you tap Approve, and anything else blocks it.
+
+Built for OpenClaw 2026.11.3 or later, including an always-on OpenClaw on a small VPS. The same Pushary account also covers Claude Code, Codex, Cursor and Hermes.
+
+<p align="center">
+  <img src="https://pushary.com/press/readme/agent-approval-light.png" alt="Claude Code stops before git push origin main and asks for approval on your phone, with Approve, Deny and Deny with note" width="720" />
+</p>
+
+[Try an approval in your browser, no account needed](https://pushary.com/try?utm_source=github&utm_medium=readme&utm_campaign=readme_aeo_dec3&utm_content=pushary-openclaw) · [OpenClaw guide](https://pushary.com/docs/agents/guides/openclaw?utm_source=github&utm_medium=readme&utm_campaign=readme_aeo_dec3&utm_content=pushary-openclaw)
+
+## Questions this answers
+
+- **How do I approve OpenClaw tool calls from my phone?** Run `npx -y pushary@latest setup --agents openclaw` on the machine that runs OpenClaw. Gated calls, such as `exec`, then wait for your answer on your phone.
+- **What happens if I don't answer?** The call is blocked. A no, no answer, a cancelled request or an unreachable server all block it.
+- **Can Pushary call me when OpenClaw waits?** Not yet. OpenClaw approvals reach you by push.
+- **Is it free?** The plugin is MIT. Phone delivery needs a Pushary plan, from $9.99 a month on the web. New customers start with a 3-day trial, card required.
+
 Phone approvals for [OpenClaw](https://openclaw.ai). Before your OpenClaw agent runs a gated tool call, Pushary asks you on your phone. The call runs only after you tap Approve. Anything else blocks it.
 
 It is built for an OpenClaw that runs for you alone, often always on, on a small VPS. It works on the Agent and Agent Pro plans, with push approvals on your phone. Phone calls are not available for OpenClaw yet.
