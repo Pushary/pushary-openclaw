@@ -8,7 +8,7 @@ Built for OpenClaw 2026.11.3 or later, including an always-on OpenClaw on a smal
   <img src="https://pushary.com/press/readme/agent-approval-light.png" alt="Claude Code stops before git push origin main and asks for approval on your phone, with Approve, Deny and Deny with note" width="720" />
 </p>
 
-[Try an approval in your browser, no account needed](https://pushary.com/try?utm_source=github&utm_medium=readme&utm_campaign=readme_aeo_dec3&utm_content=pushary-openclaw) · [OpenClaw guide](https://pushary.com/docs/agents/guides/openclaw?utm_source=github&utm_medium=readme&utm_campaign=readme_aeo_dec3&utm_content=pushary-openclaw)
+[Try an approval in your browser, no account needed](https://pushary.com/try?utm_source=openclaw-plugin&utm_medium=plugin&utm_campaign=always-on-first-answer&utm_content=readme-demo) · [OpenClaw guide](https://pushary.com/docs/agents/guides/openclaw?utm_source=openclaw-plugin&utm_medium=plugin&utm_campaign=always-on-first-answer&utm_content=readme-setup)
 
 ## Questions this answers
 
@@ -29,6 +29,14 @@ It is built for an OpenClaw that runs for you alone, often always on, on a small
 4. You tap Approve and the call runs. Anything else blocks it. The dashboard keeps a record of what each agent asked and what you answered.
 
 Read the [OpenClaw guide](https://pushary.com/docs/agents/guides/openclaw?utm_source=github&utm_medium=oss-adapter&utm_campaign=pushary-openclaw&utm_content=readme) for each step, or see [OpenClaw approvals on your phone](https://pushary.com/human-in-the-loop-openclaw?utm_source=github&utm_medium=oss-adapter&utm_campaign=pushary-openclaw&utm_content=readme).
+
+### Try denying a harmless command
+
+Paste this into an OpenClaw session with the plugin enabled:
+
+> Use `exec` once to run `pwd`. If I deny it, stop and tell me what happened.
+
+Tap **Deny** on the phone. OpenClaw should report that the command was blocked. To check the allow path, send the same prompt again and tap **Approve** on the new request. The command should return the working directory.
 
 ## Plans
 
@@ -74,7 +82,7 @@ PUSHARY_API_KEY=pk_your_key
 
 ### From ClawHub or npm
 
-Install from ClawHub after reviewing the plugin's requested capabilities:
+Install [Pushary from ClawHub](https://clawhub.ai/pushary/plugins/openclaw) after reviewing the plugin's requested capabilities:
 
 ```bash
 openclaw plugins install @pushary/openclaw --accept-capabilities
