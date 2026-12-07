@@ -5,7 +5,8 @@ import type { GateOutcome } from './gate.js'
 import type { OpenClawApprovalDecision, OpenClawBeforeToolCallResult } from './host-api.js'
 
 export const SETUP_COMMAND = 'npx -y pushary@latest setup --agents openclaw'
-export const DEVICES_URL = 'https://pushary.com/dashboard/agent/settings'
+export const CONNECTIONS_URL = 'https://pushary.com/dashboard/agent/connections'
+export const API_KEYS_URL = 'https://pushary.com/dashboard/agent/settings'
 export const HAND_BACK_DECISIONS: readonly OpenClawApprovalDecision[] = ['allow-once', 'deny']
 
 const SECONDS_PER_MINUTE = 60
@@ -66,7 +67,7 @@ export const openClawResultFor = (outcome: GateOutcome, question: ApprovalQuesti
     case 'cancelled':
       return blocked(`This ${tool} call was cancelled before anyone answered the Pushary approval. Nothing ran.`)
     case 'undeliverable':
-      return blocked(`No phone, browser or Slack is connected to Pushary, so nobody could approve this ${tool} call and it was blocked. Connect one at ${DEVICES_URL}.`)
+      return blocked(`No phone or Slack is connected to Pushary, so nobody could approve this ${tool} call and it was blocked. Connect one at ${CONNECTIONS_URL}.`)
     case 'handed_back':
       return handBackSurface === 'openclaw_prompt' ? handedBack(question) : noPromptToHandBackTo(tool)
     case 'unavailable':
@@ -79,5 +80,5 @@ export const tooLongToReviewResultFor = (toolName: string, length: number): Open
 
 export const notConnectedResultFor = (problem: ConnectionProblem, toolName: string): OpenClawBeforeToolCallResult =>
   problem === 'missing_api_key'
-    ? blocked(`Pushary is not set up for OpenClaw on this machine: ${API_KEY_VARIABLE} is missing, so this ${toolName} call was blocked. Run ${SETUP_COMMAND}, or create an API key at ${DEVICES_URL} and add ${API_KEY_VARIABLE}=<key> to ~/.openclaw/.env, then restart the OpenClaw gateway.`)
+    ? blocked(`Pushary is not set up for OpenClaw on this machine: ${API_KEY_VARIABLE} is missing, so this ${toolName} call was blocked. Run ${SETUP_COMMAND}, or create an API key at ${API_KEYS_URL} and add ${API_KEY_VARIABLE}=<key> to ~/.openclaw/.env, then restart the OpenClaw gateway.`)
     : blocked(`${BASE_URL_VARIABLE} is not https://pushary.com or https://www.pushary.com, so this ${toolName} call was blocked. Remove it, then restart the OpenClaw gateway.`)

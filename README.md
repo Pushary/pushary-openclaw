@@ -92,7 +92,7 @@ openclaw plugins inspect pushary --runtime --json
 
 Look for `before_tool_call` under `typedHooks`. On OpenClaw 2026.11.7, installing the npm source (`npm:@pushary/openclaw`) also requires you to review and confirm that source. The ClawHub commands above use the marketplace listing.
 
-Then give it a key. Create one at [pushary.com/dashboard/agent/settings](https://pushary.com/dashboard/agent/settings), add `PUSHARY_API_KEY=pk_your_key` to `~/.openclaw/.env`, connect your phone on the same page, and restart the gateway. Until it has a key, every gated call is blocked and the reason says how to add one. `openclaw plugins update pushary` follows newer releases.
+Then give it a key. Create one at [pushary.com/dashboard/agent/settings](https://pushary.com/dashboard/agent/settings), add `PUSHARY_API_KEY=pk_your_key` to `~/.openclaw/.env`, connect your phone on the [Connections page](https://pushary.com/dashboard/agent/connections), and restart the gateway. Until it has a key, every gated call is blocked and the reason says how to add one. `openclaw plugins update pushary` follows newer releases.
 
 Running `pushary setup` later installs the CLI's own copy over a ClawHub or npm install. Both use the plugin id `pushary`, so only one is ever loaded.
 

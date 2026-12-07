@@ -262,12 +262,12 @@ describe('every other outcome blocks the call', () => {
     assert.equal(stub?.calls().length, 0)
   })
 
-  it('blocks when no phone, browser or Slack is connected', async () => {
+  it('blocks when no phone or Slack is connected, and points at the Connections page', async () => {
     const result = await gateWith(scriptByTool({
       ask_user: () => reply({ ...PENDING_QUESTION, noDevices: true, handoffAction: 'cancel_then_ask_in_current_client' }),
       cancel_question: () => reply(WITHDRAWN),
     }))
-    assertBlocked(result, /No phone, browser or Slack is connected/)
+    assertBlocked(result, /No phone or Slack is connected to Pushary.*https:\/\/pushary\.com\/dashboard\/agent\/connections\./)
     assert.equal(cancelCount(), 1)
   })
 
