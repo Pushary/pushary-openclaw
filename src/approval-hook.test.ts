@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { UNDECIDED } from './shared-rules.js'
 import { afterEach, describe, it } from 'node:test'
 import { createApprovalGateHandler, type GateEnvironment } from './approval-hook.js'
 import type { ConnectionReading } from './connection.js'
@@ -50,6 +51,7 @@ let requestCounter = 0
 const environmentFor = (baseUrl: string, reading?: ConnectionReading, clock: GateClock = systemClock): GateEnvironment => ({
   readConnection: () => reading ?? { kind: 'ready', connection: { baseUrl, apiKey: API_KEY, machineId: 'machine-1' } },
   questionsFor: connection => createPusharyQuestions(connection),
+  rulesFor: () => async () => UNDECIDED,
   clock,
   newRequestId: () => `request-${++requestCounter}`,
 })
@@ -72,6 +74,7 @@ const gateWith = async (
     withdrawReserveMs: WITHDRAW_RESERVE_FOR_TESTS_MS,
     handBackSurface: options.handBackSurface ?? 'openclaw_prompt',
     reachesOpenClawState: options.reachesOpenClawState ?? (() => false),
+    ruleSurroundings: { platform: 'linux', protectedTexts: [] },
   }, environmentFor(stub.baseUrl, undefined, options.clock))
   return handler(options.event ?? EXEC_CALL, options.context ?? CONTEXT)
 }
@@ -273,14 +276,14 @@ describe('every other outcome blocks the call', () => {
 
   it('blocks when the API key is missing, without calling Pushary', async () => {
     stub = await startPusharyStub(() => reply(PENDING_QUESTION))
-    const handler = createApprovalGateHandler({ settings: { gatedTools: DEFAULT_GATED_TOOLS }, holdMs: SHORT_HOLD_MS, withdrawReserveMs: WITHDRAW_RESERVE_FOR_TESTS_MS, handBackSurface: 'openclaw_prompt', reachesOpenClawState: () => false }, environmentFor(stub.baseUrl, { kind: 'missing_api_key' }))
+    const handler = createApprovalGateHandler({ settings: { gatedTools: DEFAULT_GATED_TOOLS }, holdMs: SHORT_HOLD_MS, withdrawReserveMs: WITHDRAW_RESERVE_FOR_TESTS_MS, handBackSurface: 'openclaw_prompt', reachesOpenClawState: () => false, ruleSurroundings: { platform: 'linux', protectedTexts: [] } }, environmentFor(stub.baseUrl, { kind: 'missing_api_key' }))
     assertBlocked(await handler(EXEC_CALL, CONTEXT), /PUSHARY_API_KEY is missing/)
     assert.equal(stub.calls().length, 0)
   })
 
   it('says how to add a key whichever way the plugin was installed', async () => {
     stub = await startPusharyStub(() => reply(PENDING_QUESTION))
-    const handler = createApprovalGateHandler({ settings: { gatedTools: DEFAULT_GATED_TOOLS }, holdMs: SHORT_HOLD_MS, withdrawReserveMs: WITHDRAW_RESERVE_FOR_TESTS_MS, handBackSurface: 'openclaw_prompt', reachesOpenClawState: () => false }, environmentFor(stub.baseUrl, { kind: 'missing_api_key' }))
+    const handler = createApprovalGateHandler({ settings: { gatedTools: DEFAULT_GATED_TOOLS }, holdMs: SHORT_HOLD_MS, withdrawReserveMs: WITHDRAW_RESERVE_FOR_TESTS_MS, handBackSurface: 'openclaw_prompt', reachesOpenClawState: () => false, ruleSurroundings: { platform: 'linux', protectedTexts: [] } }, environmentFor(stub.baseUrl, { kind: 'missing_api_key' }))
     assertBlocked(await handler(EXEC_CALL, CONTEXT), /Run npx -y pushary@latest setup --agents openclaw, or create an API key at https:\/\/pushary\.com\/dashboard\/agent\/settings and add PUSHARY_API_KEY=<key> to ~\/\.openclaw\/\.env, then restart the OpenClaw gateway\./)
   })
 
@@ -347,7 +350,7 @@ describe('a stop that arrives during the withdrawal', () => {
 describe('a request id is never shared between two tool calls', () => {
   it('mints a new one even when OpenClaw repeats a tool call id', async () => {
     stub = await startPusharyStub(scriptByTool({ ask_user: () => reply(PENDING_QUESTION), wait_for_answer: () => reply(answeredWith('no')) }))
-    const handler = createApprovalGateHandler({ settings: { gatedTools: DEFAULT_GATED_TOOLS }, holdMs: SHORT_HOLD_MS, withdrawReserveMs: WITHDRAW_RESERVE_FOR_TESTS_MS, handBackSurface: 'openclaw_prompt', reachesOpenClawState: () => false }, environmentFor(stub.baseUrl))
+    const handler = createApprovalGateHandler({ settings: { gatedTools: DEFAULT_GATED_TOOLS }, holdMs: SHORT_HOLD_MS, withdrawReserveMs: WITHDRAW_RESERVE_FOR_TESTS_MS, handBackSurface: 'openclaw_prompt', reachesOpenClawState: () => false, ruleSurroundings: { platform: 'linux', protectedTexts: [] } }, environmentFor(stub.baseUrl))
     await handler(EXEC_CALL, CONTEXT)
     await handler(EXEC_CALL, CONTEXT)
     const ids = stub.toolCalls('ask_user').map(call => call.arguments.requestId)

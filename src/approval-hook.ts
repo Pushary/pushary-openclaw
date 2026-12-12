@@ -12,10 +12,11 @@ import {
   type OpenClawToolContext,
 } from './host-api.js'
 import { handsBackToTheHost, hostSupportFrom, MIN_HOST_VERSION, type HostSupport } from './host-version.js'
-import { openClawWriteGuardFor } from './openclaw-write-guard.js'
+import { openClawProtectedTextsFor, openClawWriteGuardFor } from './openclaw-write-guard.js'
 import type { FileWriteCall } from './protected-writes.js'
 import type { PusharyQuestions } from './pushary-client.js'
 import { askingAgentName, hookMatcherFor, hostToolId, needsApproval, readGateSettings, type GateSettings, type SettingsReading } from './settings.js'
+import { CONSULT_TIMEOUT_MS, ruledCallOf, UNDECIDED, type ConsultRules, type RuleCheckSurroundings, type RuledCallScope, type RulesRuling } from './shared-rules.js'
 
 export const SESSION_ID_MAX = 128
 
@@ -24,6 +25,7 @@ const MILLISECONDS_PER_SECOND = 1_000
 export interface GateEnvironment {
   readonly readConnection: () => ConnectionReading
   readonly questionsFor: (connection: PusharyConnection) => PusharyQuestions
+  readonly rulesFor: (connection: PusharyConnection) => ConsultRules
   readonly clock: GateClock
   readonly newRequestId: () => string
 }
@@ -34,6 +36,7 @@ export interface GateHandlerOptions {
   readonly withdrawReserveMs: number
   readonly handBackSurface: HandBackSurface
   readonly reachesOpenClawState: (call: FileWriteCall) => boolean
+  readonly ruleSurroundings: RuleCheckSurroundings
 }
 
 const UNEXPECTED_FAILURE_REASON = 'The Pushary approval gate failed unexpectedly, so this tool call was blocked. Nothing ran.'
@@ -44,6 +47,25 @@ const boundedSessionId = (value: string): string =>
 const sessionIdOf = (context: OpenClawToolContext): string | undefined => {
   const session = (context.sessionId ?? context.sessionKey)?.trim()
   return session ? boundedSessionId(session) : undefined
+}
+
+const consultTimeoutMsWithin = (holdMs: number): number => Math.min(CONSULT_TIMEOUT_MS, Math.floor(holdMs / 2))
+
+const scopeOf = (sessionId: string | undefined, machineId: string | null): RuledCallScope => ({
+  ...(sessionId === undefined ? {} : { sessionId }),
+  ...(machineId === null ? {} : { machineId }),
+})
+
+const sharedRulesRulingFor = (
+  event: Parameters<OpenClawBeforeToolCallHandler>[0],
+  reachesOpenClawState: boolean,
+  surroundings: RuleCheckSurroundings,
+  consult: ConsultRules,
+  scope: RuledCallScope,
+  holdMs: number,
+): Promise<RulesRuling> => {
+  const call = reachesOpenClawState ? null : ruledCallOf(event, surroundings)
+  return call === null ? Promise.resolve(UNDECIDED) : consult(call, scope, consultTimeoutMsWithin(holdMs))
 }
 
 export const createApprovalGateHandler = (
@@ -60,11 +82,17 @@ export const createApprovalGateHandler = (
   if (preview.kind === 'too_long') return tooLongToReviewResultFor(toolName, preview.length)
   const { question } = preview
   const sessionId = sessionIdOf(context)
+  const consultStartedAt = environment.clock.monotonicMs()
+  const scope = scopeOf(sessionId, reading.connection.machineId)
+  const ruling = await sharedRulesRulingFor(event, reachesOpenClawState, options.ruleSurroundings, environment.rulesFor(reading.connection), scope, options.holdMs)
+  if (ruling.kind === 'allow') return undefined
+  if (ruling.kind === 'refuse') return { block: true, blockReason: ruling.reason }
+  const consultSpentMs = Math.max(0, environment.clock.monotonicMs() - consultStartedAt)
   const outcome = await runApprovalGate({
     question,
     agentName,
     requestId: environment.newRequestId(),
-    holdMs: options.holdMs,
+    holdMs: Math.max(0, options.holdMs - consultSpentMs),
     withdrawReserveMs: options.withdrawReserveMs,
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(reading.connection.machineId === null ? {} : { machineId: reading.connection.machineId }),
@@ -115,6 +143,7 @@ export const registerApprovalGate = (api: OpenClawPluginApi, environment: GateEn
     withdrawReserveMs: hookTimeoutMs - holdMs,
     handBackSurface: handBackSurfaceFor(support),
     reachesOpenClawState: openClawWriteGuardFor(api),
+    ruleSurroundings: { platform: process.platform, protectedTexts: openClawProtectedTextsFor(api) },
   }
   const handler = failingClosed(createApprovalGateHandler(handlerOptions, environment), api)
   try {

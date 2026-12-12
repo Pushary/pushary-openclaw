@@ -14,6 +14,7 @@ export const OPENCLAW_SYSTEM_TOOL = 'openclaw'
 export const AUTOMATIONS_TOOL = 'automations'
 export const TERMINAL_TOOL = 'terminal'
 export const NODES_TOOL = 'nodes'
+export const MESSAGE_TOOL = 'message'
 export const TOOL_ACTION_PARAMETER = 'action'
 
 const TOOL_ID_PATTERN = /^[a-z0-9][a-z0-9_.:-]{0,99}$/
@@ -48,6 +49,8 @@ const NODES_ACTIONS_WITHOUT_APPROVAL: ReadonlySet<string> = new Set([
   'device_status', 'device_info', 'device_permissions', 'device_health',
 ])
 
+const MESSAGE_ACTIONS_WITHOUT_APPROVAL: ReadonlySet<string> = new Set(['read', 'channel-list'])
+
 const ACTIONS_WITHOUT_APPROVAL_BY_TOOL: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [PROCESS_TOOL, PROCESS_ACTIONS_WITHOUT_APPROVAL],
   [PLUGINS_TOOL, PLUGINS_ACTIONS_WITHOUT_APPROVAL],
@@ -56,9 +59,10 @@ const ACTIONS_WITHOUT_APPROVAL_BY_TOOL: ReadonlyMap<string, ReadonlySet<string>>
   [AUTOMATIONS_TOOL, AUTOMATIONS_ACTIONS_WITHOUT_APPROVAL],
   [TERMINAL_TOOL, TERMINAL_ACTIONS_WITHOUT_APPROVAL],
   [NODES_TOOL, NODES_ACTIONS_WITHOUT_APPROVAL],
+  [MESSAGE_TOOL, MESSAGE_ACTIONS_WITHOUT_APPROVAL],
 ])
 
-export const DEFAULT_GATED_TOOLS: readonly string[] = [EXEC_TOOL, PROCESS_TOOL, PLUGINS_TOOL, GATEWAY_TOOL, OPENCLAW_SYSTEM_TOOL, AUTOMATIONS_TOOL, TERMINAL_TOOL, NODES_TOOL]
+export const DEFAULT_GATED_TOOLS: readonly string[] = [EXEC_TOOL, PROCESS_TOOL, PLUGINS_TOOL, GATEWAY_TOOL, OPENCLAW_SYSTEM_TOOL, AUTOMATIONS_TOOL, TERMINAL_TOOL, NODES_TOOL, MESSAGE_TOOL]
 
 export interface GateSettings {
   readonly gatedTools: readonly string[]

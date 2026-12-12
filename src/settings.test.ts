@@ -8,7 +8,7 @@ const call = (toolName: string, params: Readonly<Record<string, unknown>> = {}):
 describe('gate settings', () => {
   it('gates exec, process and the tools that can change OpenClaw itself when nothing is configured', () => {
     assert.deepEqual(readGateSettings(undefined), { kind: 'defaulted', settings: { gatedTools: DEFAULT_GATED_TOOLS } })
-    assert.deepEqual(readGateSettings({}), { kind: 'defaulted', settings: { gatedTools: ['exec', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes'] } })
+    assert.deepEqual(readGateSettings({}), { kind: 'defaulted', settings: { gatedTools: ['exec', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes', 'message'] } })
   })
 
   it('adds configured tools to the defaults instead of replacing them', () => {
@@ -17,7 +17,7 @@ describe('gate settings', () => {
 
   it('reads configured ids the way OpenClaw names its tools', () => {
     const reading = readGateSettings({ gatedTools: [' Bash ', 'cron', 'tool_call', 'apply-patch', 'exec_command', 'agent'] })
-    assert.deepEqual(reading.settings.gatedTools, ['exec', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes', 'dispatch_action', 'apply_patch', 'spawn_agent'])
+    assert.deepEqual(reading.settings.gatedTools, ['exec', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes', 'message', 'dispatch_action', 'apply_patch', 'spawn_agent'])
   })
 
   it('reports entries that are not tool ids and still gates the defaults', () => {
@@ -30,13 +30,13 @@ describe('gate settings', () => {
     ['a list instead of an object', ['exec']],
   ] as const) {
     it(`ignores ${name} and gates the defaults`, () => {
-      assert.deepEqual(readGateSettings(value), { kind: 'invalid', settings: { gatedTools: ['exec', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes'] } })
+      assert.deepEqual(readGateSettings(value), { kind: 'invalid', settings: { gatedTools: ['exec', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes', 'message'] } })
     })
   }
 
   it('registers every spelling the host may send for exec, and never a name OpenClaw refuses', () => {
     const matcher = hookMatcherFor(readGateSettings({ gatedTools: ['bash', 'cron'] }).settings)
-    assert.deepEqual(matcher, ['exec', 'shell', 'shell_command', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes', 'write', 'edit', 'apply_patch', 'sessions_spawn'])
+    assert.deepEqual(matcher, ['exec', 'shell', 'shell_command', 'process', 'plugins', 'gateway', 'openclaw', 'automations', 'terminal', 'nodes', 'message', 'write', 'edit', 'apply_patch', 'sessions_spawn'])
     for (const refused of ['bash', 'exec_command', 'apply-patch', 'agent', 'cron', 'tool_call']) assert.equal(matcher.includes(refused), false, refused)
   })
 })
@@ -119,7 +119,16 @@ describe('which calls need approval', () => {
 
   it('leaves tools that are not gated alone', () => {
     assert.equal(needsApproval(defaults, call('read', { path: 'README.md' })), false)
-    assert.equal(needsApproval(defaults, call('message', { action: 'send' })), false)
+    assert.equal(needsApproval(defaults, call('browser', { action: 'open' })), false)
+  })
+
+  it('asks before a message goes to other people, and lets the documented message reads through', () => {
+    for (const params of [{ action: 'send', to: 'team' }, { action: 'reply' }, { action: 'broadcast' }, { action: 'search' }, { action: 'list' }, {}]) {
+      assert.equal(needsApproval(defaults, call('message', params)), true, JSON.stringify(params))
+    }
+    for (const action of ['read', 'channel-list']) {
+      assert.equal(needsApproval(defaults, call('message', { action })), false, action)
+    }
   })
 
   it('keeps OpenClaw first in the agent name so the server files it as OpenClaw', () => {

@@ -119,3 +119,14 @@ export const openClawWriteGuardFor = (api: OpenClawPluginApi): ((call: FileWrite
   }
   return call => writesIntoOpenClaw(locations, system, call) || spawnsOutsideTheWorkspace(locations, system, call)
 }
+
+const tildeFormOf = (path: string, osHome: string): readonly string[] =>
+  path.startsWith(osHome) ? [path, `~${path.slice(osHome.length)}`] : [path]
+
+export const protectedTextsIn = (locations: OpenClawStateLocations, osHome: string): readonly string[] =>
+  [...new Set([...locations.stateDirectories, ...locations.configFiles, ...locations.protectedTrees].flatMap(path => tildeFormOf(path, osHome)))]
+
+export const openClawProtectedTextsFor = (api: OpenClawPluginApi): readonly string[] => {
+  const osHome = homedir()
+  return protectedTextsIn(openClawStateLocationsFor(api, process.env, osHome, fileURLToPath(import.meta.url), process.cwd()), osHome)
+}

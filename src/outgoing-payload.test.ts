@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { UNDECIDED } from './shared-rules.js'
 import { afterEach, describe, it } from 'node:test'
 import { createApprovalGateHandler } from './approval-hook.js'
 import type { OpenClawBeforeToolCallEvent, OpenClawBeforeToolCallResult } from './host-api.js'
@@ -82,9 +83,11 @@ const gate = async (event: OpenClawBeforeToolCallEvent, waitAnswer: () => StubAn
     withdrawReserveMs: 5_000,
     handBackSurface: 'openclaw_prompt',
     reachesOpenClawState: () => true,
+    ruleSurroundings: { platform: 'linux', protectedTexts: [] },
   }, {
     readConnection: () => ({ kind: 'ready', connection: { baseUrl: started.baseUrl, apiKey: API_KEY, machineId: 'machine-1' } }),
     questionsFor: connection => createPusharyQuestions(connection),
+    rulesFor: () => async () => UNDECIDED,
     clock: systemClock,
     newRequestId: () => 'request-1',
   })

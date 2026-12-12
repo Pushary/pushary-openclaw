@@ -126,6 +126,17 @@ To gate more tools, list their OpenClaw tool ids. The list adds to the defaults 
 
 Ids are read the way OpenClaw names its tools: `bash` means `exec`, `cron` means `automations` and `tool_call` means `dispatch_action`. An entry that is not a tool id gates nothing, and the plugin logs it as an error when it starts. OpenClaw does not mark a tool call as a message send, a payment or a public post, so gate those by naming the tool that does it, such as `message`.
 
+`message` is gated by default from plugin 0.2.0. A send, a reply or any other message action asks you first; only `read` and `channel-list` run without asking. You no longer need to add `message` to `gatedTools`. An unattended run that sends reports with the `message` tool, such as a scheduled summary to a channel, now waits for your answer before each send; add an approve rule or answer from your phone.
+
+### Your Pushary rules decide first
+
+From 0.2.0, before it asks you about an `exec`, `write` or `edit` call, the plugin asks Pushary's rules (`POST /api/agent/gate`, five second limit). A call runs on its own only when a rule you or your team wrote allows it (your own rules, team admin rules, suggestions you accepted and Always allow from your phone all count), or while you have approved everything for the session or overnight from your phone. A preset you picked, such as Autonomous, does not count, and those calls ask you. The built-in read-only list that lets the CLI run `ls` or `cat` without asking does not apply to OpenClaw, because OpenClaw takes instructions from chats and can reply into the chat without the `message` tool, so a read is enough to leak a secret. A read-only command such as `ls` or `git status` still asks, even under a broad approve rule such as `Bash` or `*`, because Pushary records it as a built-in read rather than under your rule; that is tracked in issue #4529.
+
+- A call an approve rule you or your team wrote allows runs, and so does a call your session or overnight approval from your phone covers, except a read-only command such as `ls` or `git status`, which still asks under a broad approve rule or a session or overnight approval (tracked in issue #4529). A call a rule denies, or any call while the kill switch is on, is blocked with the rule's reason. A call that skips the rules, listed below, always goes to you instead, even when a rule would deny it.
+- Anything else asks you on your phone as before: an `ask` answer, no opinion, an error, a timeout, a redirect or a reply the plugin cannot read. A missing answer never approves a call.
+- Only the command and its folder, or the file path, are sent, and only when redaction would leave them unchanged. A command with a secret in it, an `exec` with other parameters that change what runs (such as `elevated`, `env` or `host`), an `apply_patch`, a `message`, any write into OpenClaw's own files, any `exec` whose command or folder text names OpenClaw or Pushary state or runs the `openclaw` CLI (a text-based check, so quoting or a glob can hide a path; tracked in issue #4522), and every `exec` on Windows always ask without checking the rules.
+- A rule judges only the command text or path. A session `/elevated` setting, or the `tools.exec.host` and `tools.exec.security` defaults in your OpenClaw config, can change where and with what rights a command runs, and the rule does not see them.
+
 ## What happens to a gated call
 
 | Pushary says | The call |

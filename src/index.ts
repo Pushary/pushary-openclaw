@@ -5,6 +5,7 @@ import { processConnectionSources, readPusharyConnection } from './connection.js
 import type { GateClock } from './gate.js'
 import type { OpenClawPluginEntry } from './host-api.js'
 import { createPusharyQuestions } from './pushary-client.js'
+import { createPusharyRules } from './shared-rules.js'
 import { PLUGIN_DESCRIPTION, PLUGIN_ID, PLUGIN_NAME } from './settings.js'
 
 const sleepUnlessAborted = async (ms: number, signal: AbortSignal | undefined): Promise<void> => {
@@ -24,6 +25,7 @@ export const systemClock: GateClock = {
 export const processGateEnvironment = (): GateEnvironment => ({
   readConnection: () => readPusharyConnection(processConnectionSources()),
   questionsFor: connection => createPusharyQuestions(connection),
+  rulesFor: connection => createPusharyRules(connection),
   clock: systemClock,
   newRequestId: randomUUID,
 })
