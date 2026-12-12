@@ -49,7 +49,93 @@ const PARAMETER_EXPANSION_THAT_DECODES_OR_JOINS = /\$\{(?:\(|[^}]*@[a-z])/;
 const HOME_FOLDER_NAMED_ANYWHERE = /\/(?:users|home)\/|\/root(?![a-z0-9_.-])|~/;
 const VARIABLE_EXPANSION = /\$[a-z_{]/;
 const SUBSTITUTION_MARKS_AROUND_A_PROGRAM_NAME = /^[`$]+|`+$/g;
+const COMMAND_WORD_SEPARATORS = /[\s<>]+/;
+const LEADING_VARIABLE_ASSIGNMENT = /^[a-z_][a-z0-9_]*=/i;
+const WORDS_THAT_RUN_THE_NEXT_WORD: ReadonlySet<string> = new Set(['env', 'command', 'builtin', 'exec', 'nice', 'nohup', 'time', 'sudo', 'doas', 'stdbuf', 'timeout', 'xargs', 'do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', '{', 'caffeinate', 'arch', 'script', 'noglob', 'nocorrect']);
+const WRAPPER_OPTIONS_THAT_TAKE_A_VALUE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+    ['env', new Set(['-u', '--unset', '-C', '--chdir', '-P'])],
+    ['sudo', new Set(['-u', '--user', '-g', '--group', '-h', '--host', '-p', '--prompt', '-C', '--close-from', '-U', '--other-user', '-D', '--chdir', '-r', '--role', '-t', '--type', '-T', '--command-timeout'])],
+    ['doas', new Set(['-u', '-C'])],
+    ['timeout', new Set(['-s', '--signal', '-k', '--kill-after'])],
+    ['nice', new Set(['-n', '--adjustment'])],
+    ['exec', new Set(['-a'])],
+    ['xargs', new Set(['-I', '-J', '-L', '-n', '-P', '-d', '-E', '-s', '-a', '-R', '-S', '--delimiter', '--max-args', '--max-procs', '--max-lines', '--arg-file', '--eof', '--max-chars', '--replace'])],
+    ['stdbuf', new Set(['-i', '-o', '-e', '--input', '--output', '--error'])],
+    ['arch', new Set(['-arch'])],
+    ['caffeinate', new Set(['-t', '-w'])],
+]);
+const WRAPPER_OPERANDS_BEFORE_THE_COMMAND: ReadonlyMap<string, number> = new Map([['script', 1]]);
+const TEST_COMMAND_WORDS: ReadonlySet<string> = new Set(['[', '[[']);
+const PROGRAM_THAT_RUNS_A_COMMAND_ON_WORDS_IT_READS = 'xargs';
+const WRAPPER_OPTION_OR_COUNT = /^[-\d]/;
+const EXPANSION_IN_A_PROGRAM_NAME = /[$`?*[]/;
+const VERSIONED_INTERPRETER_NAME = /^(python|ruby|node|perl)[0-9][0-9.]*$/;
+const PROGRAMS_THAT_DECODE_ANY_TEXT_THEY_RUN: ReadonlySet<string> = new Set(['fold', 'paste', 'perl', 'od', 'dd', 'tac']);
+const PROGRAMS_THAT_DECODE_TEXT_THEY_REVERSE: ReadonlySet<string> = new Set(['sort', 'tail']);
+const REVERSE_OPTION = /^-[a-z]*r|^--reverse$/i;
+const TAR_PROGRAMS: ReadonlySet<string> = new Set(['tar', 'gtar', 'bsdtar']);
+const TAR_PATH_LIST_OPTION = /^-[a-zA-Z]*[TI]|^--files-from/;
+const TAR_OLD_STYLE_PATH_LIST_MODE = /^[a-zA-Z]*T[a-zA-Z]*$/;
+const PATH_LIST_OPTIONS_BY_PROGRAM: ReadonlyMap<string, RegExp> = new Map([
+    ['cpio', /^-[a-zA-Z]*[op]|^--(?:create|pass-through)$/],
+    ['pax', /^-[a-zA-Z]*w/],
+    ['zip', /^-[a-zA-Z]*@|^--names-stdin$/],
+    ['rsync', /^--files-from/],
+]);
+const NUL_SEPARATED_PATH_LIST_OPTION = /^--files0-from/;
+const PATH_LIST_OPTION_OF_ANY_PROGRAM = /^--stdin-paths$/;
+const PROGRAMS_THAT_ALWAYS_RECURSE: ReadonlySet<string> = new Set(['rg', 'ag', 'ack', 'find', 'du', 'tar', 'gtar', 'bsdtar', 'ditto', 'tree', 'fd', 'ln']);
+const PROGRAM_WHOSE_GREP_RECURSES = 'git';
+const GREP_PROGRAM = 'grep';
+const WORDS_THAT_ASK_FOR_RECURSION = /^(?:--recursive|--dereference-recursive|--archive|--directories=recurse|recurse|--recurse-paths|--recurse-patterns)$|^grep_options=/i;
+const GREP_RECURSE_OPTION = /^-[a-zA-Z0-9]*[rR]|^--(?:recursive|dereference-recursive|directories=recurse)$/;
+const RECURSE_OPTIONS_BY_PROGRAM: ReadonlyMap<string, RegExp> = new Map([
+    ['grep', GREP_RECURSE_OPTION],
+    ['egrep', GREP_RECURSE_OPTION],
+    ['fgrep', GREP_RECURSE_OPTION],
+    ['ls', /^-[a-zA-Z0-9]*R|^--recursive$/],
+    ['cp', /^-[a-zA-Z0-9]*[rRa]|^--(?:recursive|archive)$/],
+    ['rsync', /^-[a-zA-Z0-9]*[ra]|^--(?:recursive|archive)$/],
+    ['scp', /^-[a-zA-Z0-9]*r/],
+    ['zip', /^-[a-zA-Z0-9]*[rR]|^--recurse-(?:paths|patterns)$/],
+    ['diff', /^-[a-zA-Z0-9]*r|^--recursive$/],
+]);
+const HOME_VARIABLE_NAMED_ANYWHERE = /\$(?:\{home\}|_home_|home(?![a-z0-9_]))/;
+const CURRENT_DIRECTORY = '.';
+const REDIRECTION_WITH_ITS_TARGET = /\d*[<>]+&?[ \t]*(?![(<>])[^\s;&|()<>]+/g;
+const HOME_VARIABLE_WITH_AN_OPERATION = /^\$\{home(?:[^a-z0-9_}][^}]*)?\}/;
+const DATA_VOLUME_PREFIX = /^\/system\/volumes\/data(?=\/)/;
+const REPEATED_SLASHES = /\/{2,}/g;
+const CURRENT_DIRECTORY_SEGMENTS = /\/\.(?=\/|$)/g;
+const ROOT_FOLDER = '/';
+const OPTION_PREFIX = '-';
+const PREVIOUS_DIRECTORY_ARGUMENT = '-';
+const ASSIGNMENT_SEPARATOR = '=';
+const ARITHMETIC_EXPANSION = /\$\(\([\w\s$+\-*/%<>=!&|^~?:,.]*\)\)/g;
+const ARITHMETIC_RESULT = '0';
+const COMMAND_SUBSTITUTION_OR_HEREDOC = /\$\(|`|<</;
+const COMMENT_OPENER = '#';
+const CHARACTERS_BEFORE_A_COMMENT = /^$|[\s;&|()]/;
+const LINE_BREAK = '\n';
+const DOT_SOURCE_COMMAND = '.';
+const PROGRAM_LOOKUP_SUBSTITUTION = /\$\(\s*(?:which|command\s+-v)\s+([a-z0-9_.+-]+)\s*\)|`\s*(?:which|command\s+-v)\s+([a-z0-9_.+-]+)\s*`/gi;
+const PACKAGE_BIN_SUBSTITUTION = /\$\(\s*npm\s+bin\s*\)|`\s*npm\s+bin\s*`/gi;
+const PACKAGE_BIN_FOLDER = 'node_modules_bin';
+const QUOTED_HEREDOC_READ_BY_CAT_IN_A_SUBSTITUTION = /"\$\(\s*cat\s+<<-?\s*(?:'([a-z0-9_.-]+)'|"([a-z0-9_.-]+)"|\\([a-z0-9_.-]+))[ \t]*\n/i;
+const REGEX_SPECIAL_CHARACTERS = /[.*+?^${}()|[\]\\-]/g;
 type QuoteState = 'none' | 'single' | 'double';
+type PrefixState = QuoteState | 'comment';
+interface PrefixReading {
+    readonly state: PrefixState;
+    readonly escaped: boolean;
+    readonly previous: string;
+}
+interface ShellCommand {
+    readonly commandWord: string;
+    readonly program: string;
+    readonly arguments: readonly string[];
+    readonly readsArgumentsFromStandardInput: boolean;
+}
 interface ActiveTextReading {
     readonly text: string;
     readonly state: QuoteState;
@@ -98,6 +184,8 @@ const activeShellTextOf = (text: string): string => {
         return shellTextWithoutQuoting(lowered);
     return [...lowered].reduce(readCharacter, { text: '', state: 'none', escaped: false }).text;
 };
+const caseKeptWordsByCommandOf = (text: string): readonly (readonly string[])[] => shellTextWithLinesJoined(text).replace(QUOTE_AND_ESCAPE_CHARACTERS, '').replace(REDIRECTION_WITH_ITS_TARGET, ' ').split(SIMPLE_COMMAND_SEPARATORS)
+    .map(command => command.split(COMMAND_WORD_SEPARATORS).filter(word => word.length > 0));
 const simpleCommandsOf = (active: string): readonly (readonly string[])[] => active.split(SIMPLE_COMMAND_SEPARATORS).map(command => command.split(WORD_SEPARATORS).filter(word => word.length > 0));
 const segmentsOf = (word: string): readonly string[] => word.split(PATH_SEPARATOR);
 const wordsKeepingColonsAndEqualsOf = (active: string): readonly string[] => active.split(SIMPLE_COMMAND_SEPARATORS).flatMap(command => command.split(WORD_SEPARATORS_KEEPING_COLONS_AND_EQUALS)).filter(word => word.length > 0);
@@ -160,6 +248,37 @@ const handsAProgramAHiddenNamePatternAtHome = (text: string): boolean => {
 };
 const decodesCharactersFromEscapes = (text: string): boolean => ANSI_C_NUMERIC_OR_CONTROL_ESCAPE.test(shellTextWithLinesJoined(text));
 const programNameOf = (word: string): string => segmentsOf(word.replace(SUBSTITUTION_MARKS_AROUND_A_PROGRAM_NAME, '')).at(-1) ?? '';
+const withoutInterpreterVersion = (program: string): string => VERSIONED_INTERPRETER_NAME.exec(program)?.[1] ?? program;
+const programToLookUpFor = (word: string): string => withoutInterpreterVersion(programNameOf(word.toLowerCase()));
+const isLeadingAssignment = (word: string): boolean => LEADING_VARIABLE_ASSIGNMENT.test(word);
+const isWrapperOptionOrAssignment = (word: string): boolean => WRAPPER_OPTION_OR_COUNT.test(word) || isLeadingAssignment(word);
+const takesAValue = (wrapper: string, option: string): boolean => WRAPPER_OPTIONS_THAT_TAKE_A_VALUE.get(wrapper)?.has(option) ?? false;
+const wordsAfterWrapperOptionsOf = (wrapper: string, words: readonly string[], operandsLeft: number): readonly string[] => {
+    const [first, ...rest] = words;
+    if (first === undefined)
+        return [];
+    if (takesAValue(wrapper, first))
+        return wordsAfterWrapperOptionsOf(wrapper, rest.slice(1), operandsLeft);
+    if (isWrapperOptionOrAssignment(first))
+        return wordsAfterWrapperOptionsOf(wrapper, rest, operandsLeft);
+    if (operandsLeft > 0)
+        return wordsAfterWrapperOptionsOf(wrapper, rest, operandsLeft - 1);
+    return words;
+};
+const shellCommandOf = (words: readonly string[], readsArgumentsFromStandardInput: boolean): ShellCommand | undefined => {
+    const start = words.findIndex(word => !isLeadingAssignment(word));
+    if (start === -1)
+        return undefined;
+    const commandWord = words[start] ?? '';
+    const program = programToLookUpFor(commandWord);
+    const rest = words.slice(start + 1);
+    const wrapped = WORDS_THAT_RUN_THE_NEXT_WORD.has(program)
+        ? shellCommandOf(wordsAfterWrapperOptionsOf(program, rest, WRAPPER_OPERANDS_BEFORE_THE_COMMAND.get(program) ?? 0), readsArgumentsFromStandardInput || program === PROGRAM_THAT_RUNS_A_COMMAND_ON_WORDS_IT_READS)
+        : undefined;
+    return wrapped ?? { commandWord, program, arguments: rest, readsArgumentsFromStandardInput };
+};
+const isShellCommand = (command: ShellCommand | undefined): command is ShellCommand => command !== undefined;
+const shellCommandsOf = (text: string): readonly ShellCommand[] => caseKeptWordsByCommandOf(text).map(words => shellCommandOf(words, false)).filter(isShellCommand);
 const printsIntoAVariable = (command: readonly string[]): boolean => command.map(programNameOf).includes(PROGRAM_THAT_PRINTS_INTO_A_VARIABLE) && command.includes(PRINT_INTO_A_VARIABLE_FLAG);
 const usesProgramOutputAsWords = (active: string, commands: readonly (readonly string[])[], programs: readonly string[]): boolean => COMMAND_SUBSTITUTION.test(active)
     || PROCESS_SUBSTITUTION.test(active)
@@ -167,8 +286,21 @@ const usesProgramOutputAsWords = (active: string, commands: readonly (readonly s
     || commands.some(printsIntoAVariable);
 const runsAProgramThatDecodesText = (text: string, programs: readonly string[]): boolean => programs.some(program => PROGRAMS_THAT_DECODE_TEXT.has(program))
     || (text.includes(BACKSLASH) && programs.some(program => PROGRAMS_THAT_DECODE_ESCAPES_THEY_ECHO.has(program)));
-const rebuildsTextBesideAHomeOrAVariable = (active: string, programs: readonly string[]): boolean => programs.some(program => PROGRAMS_THAT_REBUILD_TEXT.has(program))
-    && (HOME_FOLDER_NAMED_ANYWHERE.test(active) || VARIABLE_EXPANSION.test(active));
+const runsAProgramNamedAtRunTime = (command: ShellCommand): boolean => !TEST_COMMAND_WORDS.has(command.commandWord) && EXPANSION_IN_A_PROGRAM_NAME.test(command.commandWord);
+const reversesTheTextItReads = (command: ShellCommand): boolean => PROGRAMS_THAT_DECODE_TEXT_THEY_REVERSE.has(command.program) && command.arguments.some(argument => REVERSE_OPTION.test(argument));
+const runsACommandThatMayDecodeText = (command: ShellCommand): boolean => runsAProgramNamedAtRunTime(command) || PROGRAMS_THAT_DECODE_ANY_TEXT_THEY_RUN.has(command.program) || reversesTheTextItReads(command);
+const runsAProgramThatRebuildsText = (programs: readonly string[]): boolean => programs.some(program => PROGRAMS_THAT_REBUILD_TEXT.has(program));
+const namesAHomeFolderAnywhere = (active: string): boolean => HOME_FOLDER_NAMED_ANYWHERE.test(active) || HOME_VARIABLE_NAMED_ANYWHERE.test(active);
+const rebuildsTextBesideAHomeOrAVariable = (active: string, programs: readonly string[]): boolean => runsAProgramThatRebuildsText(programs) && (HOME_FOLDER_NAMED_ANYWHERE.test(active) || VARIABLE_EXPANSION.test(active));
+const readsATarPathList = (command: ShellCommand): boolean => TAR_PROGRAMS.has(command.program)
+    && (command.arguments.some(argument => TAR_PATH_LIST_OPTION.test(argument)) || TAR_OLD_STYLE_PATH_LIST_MODE.test(command.arguments[0] ?? ''));
+const readsAListOfPaths = (command: ShellCommand): boolean => {
+    const pathListOption = PATH_LIST_OPTIONS_BY_PROGRAM.get(command.program);
+    return readsATarPathList(command)
+        || command.arguments.some(argument => NUL_SEPARATED_PATH_LIST_OPTION.test(argument) || PATH_LIST_OPTION_OF_ANY_PROGRAM.test(argument) || (pathListOption?.test(argument) ?? false));
+};
+const readsAListOfPathsAProgramMayHaveSpelled = (text: string, active: string, programs: readonly string[], shellCommands: readonly ShellCommand[]): boolean => shellCommands.some(readsAListOfPaths)
+    && (runsAProgramThatDecodesText(text, programs) || shellCommands.some(runsACommandThatMayDecodeText) || runsAProgramThatRebuildsText(programs) || namesAHomeFolderAnywhere(active));
 const spellsAPathAtRunTime = (text: string, active: string): boolean => {
     if (PARAMETER_EXPANSION_THAT_DECODES_OR_JOINS.test(active))
         return true;
@@ -178,7 +310,112 @@ const spellsAPathAtRunTime = (text: string, active: string): boolean => {
         return false;
     return runsAProgramThatDecodesText(text, programs) || rebuildsTextBesideAHomeOrAVariable(active, programs);
 };
-export const shellTextCouldReachAHomeDotDirectoryUnseen = (text: string): boolean => {
+const spellsAPathAtRunTimeWithACommandOffTheFirstLists = (text: string, active: string, shellCommands: readonly ShellCommand[]): boolean => {
+    const commands = simpleCommandsOf(shellTextWithoutQuoting(text));
+    const programs = commands.flat().map(programNameOf).map(withoutInterpreterVersion);
+    if (readsAListOfPathsAProgramMayHaveSpelled(text, active, programs, shellCommands))
+        return true;
+    if (!usesProgramOutputAsWords(active, commands, programs))
+        return false;
+    return runsAProgramThatDecodesText(text, programs)
+        || shellCommands.some(runsACommandThatMayDecodeText)
+        || rebuildsTextBesideAHomeOrAVariable(active, programs);
+};
+const pathSpellingNormalised = (word: string): string => {
+    const normalised = word.toLowerCase()
+        .replace(HOME_VARIABLE_WITH_AN_OPERATION, '$home')
+        .replace(REPEATED_SLASHES, PATH_SEPARATOR)
+        .replace(DATA_VOLUME_PREFIX, '')
+        .replace(CURRENT_DIRECTORY_SEGMENTS, '');
+    return normalised.length === 0 && word.startsWith(PATH_SEPARATOR) ? ROOT_FOLDER : normalised;
+};
+const isTheHomeFolderItself = (word: string): boolean => {
+    const normalised = pathSpellingNormalised(word);
+    if (FOLDERS_ABOVE_EVERY_HOME.has(normalised))
+        return true;
+    if (normalised.startsWith(PATH_SEPARATOR) && climbs(normalised))
+        return true;
+    if (!isHomeReference(normalised))
+        return false;
+    return climbs(normalised) || homeChildrenOf(normalised).every(segment => segment === CURRENT_DIRECTORY);
+};
+const readsRecursively = (command: ShellCommand): boolean => {
+    const recurseOption = RECURSE_OPTIONS_BY_PROGRAM.get(command.program);
+    return PROGRAMS_THAT_ALWAYS_RECURSE.has(command.program)
+        || (recurseOption !== undefined && command.arguments.some(argument => recurseOption.test(argument)));
+};
+const isAnOperand = (argument: string): boolean => !argument.startsWith(OPTION_PREFIX) || argument === PREVIOUS_DIRECTORY_ARGUMENT;
+const goesToTheHomeFolder = (command: ShellCommand): boolean => {
+    const operands = command.arguments.filter(isAnOperand);
+    return COMMANDS_THAT_GO_HOME_WITHOUT_AN_ARGUMENT.has(command.program)
+        && (operands.length === 0 || isTheHomeFolderItself(operands[0] ?? ''));
+};
+const readsWordsItIsHandedRecursively = (command: ShellCommand): boolean => command.readsArgumentsFromStandardInput && readsRecursively(command);
+const wordsAndAssignedValuesOf = (words: readonly string[]): readonly string[] => [...words, ...words.flatMap(word => word.split(ASSIGNMENT_SEPARATOR).slice(1))];
+const namesAProgramThatRecursesWithItsOption = (programs: readonly string[], words: readonly string[]): boolean => [...RECURSE_OPTIONS_BY_PROGRAM].some(([program, option]) => programs.includes(program) && words.some(word => option.test(word)));
+const carriesARecursiveReadSignal = (words: readonly string[]): boolean => {
+    const programs = words.map(programToLookUpFor);
+    return programs.some(program => PROGRAMS_THAT_ALWAYS_RECURSE.has(program))
+        || (programs.includes(PROGRAM_WHOSE_GREP_RECURSES) && programs.includes(GREP_PROGRAM))
+        || words.some(word => WORDS_THAT_ASK_FOR_RECURSION.test(word))
+        || namesAProgramThatRecursesWithItsOption(programs, words);
+};
+const readsTheHomeFolderRecursively = (text: string, active: string, shellCommands: readonly ShellCommand[]): boolean => {
+    const words = wordsAndAssignedValuesOf(caseKeptWordsByCommandOf(text).flat());
+    const startsAtTheHomeFolder = words.some(isTheHomeFolderItself) || shellCommands.some(goesToTheHomeFolder);
+    return (startsAtTheHomeFolder && carriesARecursiveReadSignal(words))
+        || (shellCommands.some(readsWordsItIsHandedRecursively) && namesAHomeFolderAnywhere(active));
+};
+const regexSourceOf = (literal: string): string => literal.replace(REGEX_SPECIAL_CHARACTERS, '\\$&');
+const prefixReadingAfter = (reading: PrefixReading, character: string, state: PrefixState, escaped: boolean): PrefixReading => ({ state, escaped, previous: escaped ? reading.previous : character });
+const readPrefixCharacter = (reading: PrefixReading, character: string): PrefixReading => {
+    if (reading.state === 'comment')
+        return prefixReadingAfter(reading, character, character === LINE_BREAK ? 'none' : 'comment', false);
+    if (reading.escaped)
+        return prefixReadingAfter(reading, character, reading.state, false);
+    if (reading.state === 'single')
+        return prefixReadingAfter(reading, character, character === SINGLE_QUOTE ? 'none' : 'single', false);
+    if (character === BACKSLASH)
+        return prefixReadingAfter(reading, character, reading.state, true);
+    if (reading.state === 'double')
+        return prefixReadingAfter(reading, character, character === DOUBLE_QUOTE ? 'none' : 'double', false);
+    if (character === SINGLE_QUOTE)
+        return prefixReadingAfter(reading, character, 'single', false);
+    if (character === DOUBLE_QUOTE)
+        return prefixReadingAfter(reading, character, 'double', false);
+    if (character === COMMENT_OPENER && CHARACTERS_BEFORE_A_COMMENT.test(reading.previous))
+        return prefixReadingAfter(reading, character, 'comment', false);
+    return prefixReadingAfter(reading, character, 'none', false);
+};
+const stateAtTheEndOf = (prefix: string): PrefixState => [...prefix].reduce(readPrefixCharacter, { state: 'none', escaped: false, previous: '' }).state;
+const opensAQuotedArgumentOfAPlainCommand = (prefix: string): boolean => !COMMAND_SUBSTITUTION_OR_HEREDOC.test(prefix)
+    && stateAtTheEndOf(prefix) === 'none'
+    && (prefix.split(SIMPLE_COMMAND_SEPARATORS).at(-1) ?? '').trim().length > 0;
+const withoutQuotedHeredocBodiesReadByCat = (text: string): string => {
+    const opener = QUOTED_HEREDOC_READ_BY_CAT_IN_A_SUBSTITUTION.exec(text);
+    if (opener === null || !opensAQuotedArgumentOfAPlainCommand(text.slice(0, opener.index)))
+        return text;
+    const delimiter = regexSourceOf(opener[1] ?? opener[2] ?? opener[3] ?? '');
+    const bodyStart = opener.index + opener[0].length;
+    const closing = new RegExp(`(^|\\n)\\t*${delimiter}[ \\t]*(?=\\n|$)`).exec(text.slice(bodyStart));
+    if (closing === null)
+        return text;
+    const closingLineStart = bodyStart + closing.index + (closing[1] ?? '').length;
+    const rest = text.slice(closingLineStart);
+    const closesTheQuotedSubstitution = new RegExp(`^\\t*${delimiter}[ \\t]*\\n\\s*\\)"`).test(rest);
+    return closesTheQuotedSubstitution ? text.slice(0, bodyStart) + rest : text;
+};
+const handsTextToAShell = (text: string): boolean => simpleCommandsOf(shellTextWithoutQuoting(text)).flat().map(programNameOf).some(program => PROGRAMS_THAT_TURN_TEXT_INTO_WORDS.has(program))
+    || shellCommandsOf(text).some(command => command.program === DOT_SOURCE_COMMAND);
+const withQuotedHeredocBodiesThatNeverRunRemoved = (text: string): string => {
+    const stripped = withoutQuotedHeredocBodiesReadByCat(text);
+    return handsTextToAShell(stripped) ? text : stripped;
+};
+const arithmeticWithoutCommandsAsAResult = (span: string): string => COMMAND_SUBSTITUTION_OR_HEREDOC.test(span.slice(1)) ? span : ARITHMETIC_RESULT;
+const withProgramLookupsNamed = (text: string): string => text.replace(PROGRAM_LOOKUP_SUBSTITUTION, (_match, substituted: string | undefined, quoted: string | undefined) => substituted ?? quoted ?? '')
+    .replace(PACKAGE_BIN_SUBSTITUTION, PACKAGE_BIN_FOLDER);
+const shellTextWithInertSpansRemoved = (text: string): string => withProgramLookupsNamed(withQuotedHeredocBodiesThatNeverRunRemoved(text).replace(ARITHMETIC_EXPANSION, arithmeticWithoutCommandsAsAResult));
+const readsPastTheSpellingOnTheWholeText = (text: string): boolean => {
     if (decodesCharactersFromEscapes(text))
         return true;
     const active = activeShellTextOf(text);
@@ -190,6 +427,13 @@ export const shellTextCouldReachAHomeDotDirectoryUnseen = (text: string): boolea
         || handsAProgramAHiddenNamePatternAtHome(text)
         || spellsAPathAtRunTime(text, active);
 };
+const readsCommandPositionsAndRecursiveReads = (textWithInertSpansRemoved: string): boolean => {
+    const active = activeShellTextOf(textWithInertSpansRemoved);
+    const shellCommands = shellCommandsOf(textWithInertSpansRemoved);
+    return spellsAPathAtRunTimeWithACommandOffTheFirstLists(textWithInertSpansRemoved, active, shellCommands)
+        || readsTheHomeFolderRecursively(textWithInertSpansRemoved, active, shellCommands);
+};
+export const shellTextCouldReachAHomeDotDirectoryUnseen = (text: string): boolean => readsPastTheSpellingOnTheWholeText(text) || readsCommandPositionsAndRecursiveReads(shellTextWithInertSpansRemoved(text));
 export const shellTextNamesProtectedState = (text: string, protectedTexts: readonly string[]): boolean => {
     const unquoted = shellTextWithoutQuoting(text);
     const namesAProtectedText = protectedTexts.some(protectedText => {
