@@ -98,6 +98,37 @@ describe('which OpenClaw exec calls never reach the rules', () => {
     assert.equal(ruledCallOf({ toolName: 'exec', params: { command: 'ls', workdir: '/home/me/.openclaw' } }, POSIX), null)
   })
 
+  it('asks about globbed, quoted, expanded, moved and linked spellings of a home dot folder', () => {
+    for (const command of [
+      'cat ~/.open*law/config.json',
+      'cat ~/.[o]penclaw/config.json',
+      "cat ~/.open''claw/config.json",
+      'cat ~/.open""claw/config.json',
+      'cat $HOME/.$X/config.json',
+      'cat ${HOME}/.openc${E}law/config.json',
+      'cd ~ && cd .open* && cat config.json',
+      'cd ~ && cd $D && cat c.json',
+      'ln -s ~ h && cd h && cd $D',
+      'ln -s ~/.open* x && sed -i s/a/b/ x/c.json',
+      "cat /srv/st''ate/extensions",
+    ]) {
+      assert.equal(ruledCallOf({ toolName: 'exec', params: { command } }, POSIX), null, command)
+    }
+    assert.equal(ruledCallOf({ toolName: 'exec', params: { command: "cat $HOME$'/.open\\143law/x'" } }, POSIX), null)
+    assert.equal(ruledCallOf({ toolName: 'exec', params: { command: 'cat ~/.op\\\nenclaw/x' } }, POSIX), null)
+  })
+
+  it('reads the working folder literally, so brackets in a project folder still reach the rules', () => {
+    assert.deepEqual(ruledCallOf({ toolName: 'exec', params: { command: 'npm test', workdir: '/home/me/proj/app/[locale]' } }, POSIX),
+      { toolName: 'exec', toolInput: { command: 'npm test' }, cwd: '/home/me/proj/app/[locale]' })
+  })
+
+  it('still sends ordinary commands to the rules', () => {
+    for (const command of ['ls *.ts', 'echo $PATH', 'export PATH="$HOME/.cargo/bin:$PATH"', 'cd src && ls *.ts', 'ls ~/project/*.ts', 'cd ~/project && npm test', "sed -i 's/.*foo/bar/' src/a.ts"]) {
+      assert.deepEqual(ruledCallOf({ toolName: 'exec', params: { command } }, POSIX), { toolName: 'exec', toolInput: { command } }, command)
+    }
+  })
+
   it('asks about every exec on Windows, where the rules read POSIX shell', () => {
     assert.equal(ruledCallOf(READ_ONLY_EXEC, { platform: 'win32', protectedTexts: [] }), null)
   })

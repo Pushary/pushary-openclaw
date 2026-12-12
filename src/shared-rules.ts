@@ -2,6 +2,7 @@ import type { PusharyConnection } from './connection.js'
 import { isRecord } from './json-record.js'
 import type { OpenClawBeforeToolCallEvent } from './host-api.js'
 import { EDIT_TOOL, WRITE_TOOL } from './protected-writes.js'
+import { literalTextNamesProtectedState, shellTextNamesProtectedState } from './home-dot-directory-spelling.js'
 import type { Fetcher } from './pushary-client.js'
 import { redactSecretsDeep } from './redaction.js'
 import { EXEC_TOOL, hostToolId } from './settings.js'
@@ -58,23 +59,23 @@ export const UNDECIDED: RulesRuling = { kind: 'ask' }
 const unchangedByRedaction = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && redactSecretsDeep(value) === value && withHiddenCharactersShown(value) === value
 
-const namesOpenClawState = (text: string, surroundings: RuleCheckSurroundings): boolean => {
-  const lowered = text.toLowerCase()
-  return [...OPENCLAW_PROTECTED_MARKERS, ...surroundings.protectedTexts].some(protectedText =>
-    protectedText.length > 0 && lowered.includes(protectedText.toLowerCase()))
-}
+const protectedTextsOf = (surroundings: RuleCheckSurroundings): readonly string[] =>
+  [...OPENCLAW_PROTECTED_MARKERS, ...surroundings.protectedTexts]
 
-const isRulableExecText = (value: unknown, surroundings: RuleCheckSurroundings): value is string =>
-  unchangedByRedaction(value) && !namesOpenClawState(value, surroundings)
+const isRulableExecCommand = (value: unknown, surroundings: RuleCheckSurroundings): value is string =>
+  unchangedByRedaction(value) && !shellTextNamesProtectedState(value, protectedTextsOf(surroundings))
+
+const isRulableExecFolder = (value: unknown, surroundings: RuleCheckSurroundings): value is string =>
+  unchangedByRedaction(value) && !literalTextNamesProtectedState(value, protectedTextsOf(surroundings))
 
 const execCallOf = (params: Readonly<Record<string, unknown>>, surroundings: RuleCheckSurroundings): RuledCall | null => {
   if (surroundings.platform === WINDOWS_PLATFORM) return null
   if (!Object.keys(params).every(key => EXEC_PARAMETERS_THAT_DO_NOT_CHANGE_WHAT_RUNS.has(key))) return null
   const command = params[COMMAND_PARAMETER]
-  if (!isRulableExecText(command, surroundings)) return null
+  if (!isRulableExecCommand(command, surroundings)) return null
   const workdir = params[WORKDIR_PARAMETER]
   if (workdir === undefined) return { toolName: EXEC_TOOL, toolInput: { command } }
-  return isRulableExecText(workdir, surroundings) ? { toolName: EXEC_TOOL, toolInput: { command }, cwd: workdir } : null
+  return isRulableExecFolder(workdir, surroundings) ? { toolName: EXEC_TOOL, toolInput: { command }, cwd: workdir } : null
 }
 
 const fileCallOf = (toolId: string, params: Readonly<Record<string, unknown>>): RuledCall | null => {
