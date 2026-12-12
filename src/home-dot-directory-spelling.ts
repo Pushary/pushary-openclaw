@@ -38,6 +38,17 @@ const CHARACTERS_THAT_START_A_PATH_INSIDE_A_WORD: ReadonlySet<string> = new Set(
 const EXPANSION_OPENER = '$';
 const LIST_SEPARATORS = /[:=]/;
 const FOLDERS_ABOVE_EVERY_HOME: ReadonlySet<string> = new Set(['/', '/users', '/users/', '/home', '/home/', '/var', '/var/']);
+const PROGRAMS_THAT_DECODE_TEXT: ReadonlySet<string> = new Set(['printf', 'rev', 'tr', 'base64', 'base32', 'basenc', 'xxd', 'uudecode', 'iconv', 'openssl']);
+const PROGRAMS_THAT_DECODE_ESCAPES_THEY_ECHO: ReadonlySet<string> = new Set(['echo', 'print']);
+const PROGRAMS_THAT_REBUILD_TEXT: ReadonlySet<string> = new Set(['sed', 'awk', 'gawk', 'mawk', 'nawk', 'jq', 'cut', 'paste', 'perl', 'python', 'python3', 'ruby', 'node']);
+const PROGRAMS_THAT_TURN_TEXT_INTO_WORDS: ReadonlySet<string> = new Set(['xargs', 'read', 'mapfile', 'readarray', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'eval', 'source']);
+const PROGRAM_THAT_PRINTS_INTO_A_VARIABLE = 'printf';
+const PRINT_INTO_A_VARIABLE_FLAG = '-v';
+const PROCESS_SUBSTITUTION = /[<>]\(/;
+const PARAMETER_EXPANSION_THAT_DECODES_OR_JOINS = /\$\{(?:\(|[^}]*@[a-z])/;
+const HOME_FOLDER_NAMED_ANYWHERE = /\/(?:users|home)\/|\/root(?![a-z0-9_.-])|~/;
+const VARIABLE_EXPANSION = /\$[a-z_{]/;
+const SUBSTITUTION_MARKS_AROUND_A_PROGRAM_NAME = /^[`$]+|`+$/g;
 type QuoteState = 'none' | 'single' | 'double';
 interface ActiveTextReading {
     readonly text: string;
@@ -148,6 +159,25 @@ const handsAProgramAHiddenNamePatternAtHome = (text: string): boolean => {
     return namesHome && words.some(spellsAHiddenNameByPattern);
 };
 const decodesCharactersFromEscapes = (text: string): boolean => ANSI_C_NUMERIC_OR_CONTROL_ESCAPE.test(shellTextWithLinesJoined(text));
+const programNameOf = (word: string): string => segmentsOf(word.replace(SUBSTITUTION_MARKS_AROUND_A_PROGRAM_NAME, '')).at(-1) ?? '';
+const printsIntoAVariable = (command: readonly string[]): boolean => command.map(programNameOf).includes(PROGRAM_THAT_PRINTS_INTO_A_VARIABLE) && command.includes(PRINT_INTO_A_VARIABLE_FLAG);
+const usesProgramOutputAsWords = (active: string, commands: readonly (readonly string[])[], programs: readonly string[]): boolean => COMMAND_SUBSTITUTION.test(active)
+    || PROCESS_SUBSTITUTION.test(active)
+    || programs.some(program => PROGRAMS_THAT_TURN_TEXT_INTO_WORDS.has(program))
+    || commands.some(printsIntoAVariable);
+const runsAProgramThatDecodesText = (text: string, programs: readonly string[]): boolean => programs.some(program => PROGRAMS_THAT_DECODE_TEXT.has(program))
+    || (text.includes(BACKSLASH) && programs.some(program => PROGRAMS_THAT_DECODE_ESCAPES_THEY_ECHO.has(program)));
+const rebuildsTextBesideAHomeOrAVariable = (active: string, programs: readonly string[]): boolean => programs.some(program => PROGRAMS_THAT_REBUILD_TEXT.has(program))
+    && (HOME_FOLDER_NAMED_ANYWHERE.test(active) || VARIABLE_EXPANSION.test(active));
+const spellsAPathAtRunTime = (text: string, active: string): boolean => {
+    if (PARAMETER_EXPANSION_THAT_DECODES_OR_JOINS.test(active))
+        return true;
+    const commands = simpleCommandsOf(shellTextWithoutQuoting(text));
+    const programs = commands.flat().map(programNameOf);
+    if (!usesProgramOutputAsWords(active, commands, programs))
+        return false;
+    return runsAProgramThatDecodesText(text, programs) || rebuildsTextBesideAHomeOrAVariable(active, programs);
+};
 export const shellTextCouldReachAHomeDotDirectoryUnseen = (text: string): boolean => {
     if (decodesCharactersFromEscapes(text))
         return true;
@@ -157,7 +187,8 @@ export const shellTextCouldReachAHomeDotDirectoryUnseen = (text: string): boolea
     const words = [...commands.flat(), ...climbingWordsKeptWholeOf(active), ...pathsInsideWords];
     return words.some(word => spellsAHiddenNameByPattern(word) || spellsAHiddenNameUnderHome(word) || globsTheChildrenOfHome(word))
         || buildsAPathFromHomeUnseen(active, commands, pathsInsideWords)
-        || handsAProgramAHiddenNamePatternAtHome(text);
+        || handsAProgramAHiddenNamePatternAtHome(text)
+        || spellsAPathAtRunTime(text, active);
 };
 export const shellTextNamesProtectedState = (text: string, protectedTexts: readonly string[]): boolean => {
     const unquoted = shellTextWithoutQuoting(text);
