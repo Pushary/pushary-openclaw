@@ -22,6 +22,8 @@ const OPENAI_KEY = 'sk-proj-abcdefghijklmnopqrstuvwxyz012345'
 const UNRECOGNISED_TOKEN = 'Qm7xV2kP9rT4wZ8nB3cL6yH1dF5gJ0sAeU2iO7nQ4rTx'
 const UNRECOGNISED_WORKDIR_TOKEN = 'Hd3kW9pL2mX7vQ4tR8nB1cZ6yF5gJ0sAeU2iO7nT4rK'
 const SLASHED_SECRET_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
+const HEX_KEY = '0f8e2c41a9d37b65e1c04f92ab73d6e8'
+const URL_SAFE_TOKEN = 'Kq3_vZ8p-Lw2xN9rT4bY7cD1fG6hJ0sAeU5iO-mQ2rTx'
 
 const FIXTURES: readonly SecretFixture[] = [
   {
@@ -78,6 +80,16 @@ const FIXTURES: readonly SecretFixture[] = [
     name: 'an exec reading a file named by a slash-holding secret key',
     event: { toolName: 'exec', params: { command: `cat /srv/${SLASHED_SECRET_KEY}`, workdir: `build/${SLASHED_SECRET_KEY}` } },
     secrets: SLASHED_SECRET_KEY.split('/'),
+  },
+  {
+    name: 'an exec sending a 32-character hex key and a base64url token in headers',
+    event: { toolName: 'exec', params: { command: `curl -H "X-Key: ${HEX_KEY}" -H "X-Token: ${URL_SAFE_TOKEN}" https://api.example.com` } },
+    secrets: [HEX_KEY, URL_SAFE_TOKEN],
+  },
+  {
+    name: 'a write of a config file holding a 32-character hex key and a base64url token',
+    event: { toolName: 'write', params: { path: '/srv/app/config.json', content: `{"apiKey": "${HEX_KEY}", "session": "${URL_SAFE_TOKEN}"}\n` } },
+    secrets: [HEX_KEY, URL_SAFE_TOKEN],
   },
 ]
 

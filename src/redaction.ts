@@ -71,6 +71,20 @@ const URL_SAFE_RUN = /[A-Za-z0-9_-]{20,}/g;
 const URL_SAFE_SEPARATOR = /[-_]/;
 const UPPER_CASE_WORD_PIECE = /^([A-Z]{3,})[0-9]*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SEPARATED_UUID = /(?<![A-Za-z0-9])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![A-Za-z0-9])/gi;
+const SEPARATED_TIMESTAMP = /(?<![A-Za-z0-9])[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}[-_][0-9]{2}[-_][0-9]{2}(?:[-_][0-9]{1,9})?Z?(?![A-Za-z0-9])/g;
+const READABLE_IDENTIFIERS: readonly RegExp[] = [SEPARATED_UUID, SEPARATED_TIMESTAMP];
+const URL_SAFE_EDGE_SEPARATORS = /^[-_]+|[-_]+$/g;
+const SENT_HEX_DIGEST_RUN = /(?<=^|[^A-Za-z0-9]|\\[nrt])[0-9a-f]{32,}(?![A-Za-z0-9])/gi;
+interface EscapeSequence {
+    readonly introducer: string;
+    readonly tail: RegExp;
+}
+const ESCAPE_SEQUENCES: readonly EscapeSequence[] = [
+    { introducer: '\\', tail: /^[nrt]/ },
+    { introducer: '%', tail: /^[0-9A-Fa-f]{2}/ },
+];
+const SENT_URL_SAFE_OPAQUE_MIN_LENGTH = 20;
 const HEX_DIGEST = /^[0-9a-f]{32,}$/i;
 const FILE_EXTENSION_AHEAD = /^\.[A-Za-z][A-Za-z0-9]{0,6}(?![A-Za-z0-9])/;
 const PATH_SEPARATOR = '/';
@@ -224,11 +238,38 @@ const displayedUrlSafeRun = (run: string): string => {
     return stretchLooksLikeASecret(pieces) ? DISPLAYED_REDACTION : run;
 };
 const redactOpaqueStretchesForDisplay = (text: string): string => text.replace(URL_SAFE_RUN, displayedUrlSafeRun).replace(BASE64_ALPHABET_RUN, displayedOpaqueRun);
+const urlSafeRunWithoutReadableIdentifiers = (run: string): string => {
+    const rest = READABLE_IDENTIFIERS.reduce((remaining, identifier) => remaining.replace(identifier, ''), run);
+    return rest === run ? run : rest.replace(URL_SAFE_EDGE_SEPARATORS, '');
+};
+const isOpaqueUrlSafePiece = (piece: string): boolean => !urlSafePieceReadsAsAName(piece);
+const isMostlyOpaqueUrlSafeRun = (run: string): boolean => URL_SAFE_SEPARATOR.test(run)
+    && mixesCharacterClasses(run)
+    && run.split(URL_SAFE_SEPARATOR).filter(isOpaqueUrlSafePiece).join('').length >= SENT_URL_SAFE_OPAQUE_MIN_LENGTH;
+const sentUrlSafeRunJudgedWhole = (run: string): string => {
+    const judged = urlSafeRunWithoutReadableIdentifiers(run);
+    const hidden = displayedUrlSafeRun(judged) !== judged || isMostlyOpaqueUrlSafeRun(judged);
+    return hidden ? DISPLAYED_REDACTION : run;
+};
+const escapeTailLength = (run: string, offset: number, text: string): number => {
+    const introducer = text.charAt(offset - 1);
+    const sequence = ESCAPE_SEQUENCES.find(candidate => candidate.introducer === introducer);
+    return sequence?.tail.exec(run)?.[0].length ?? 0;
+};
+const sentUrlSafeRun = (run: string, offset: number, text: string): string => {
+    const tailLength = escapeTailLength(run, offset, text);
+    return run.slice(0, tailLength) + sentUrlSafeRunJudgedWhole(run.slice(tailLength));
+};
+const sentHexDigestRun = (run: string): string => (hasLetter(run) && hasDigit(run) ? DISPLAYED_REDACTION : run);
+const redactOpaqueTokensForSending = (text: string): string => text
+    .replace(URL_SAFE_RUN, sentUrlSafeRun)
+    .replace(SENT_HEX_DIGEST_RUN, sentHexDigestRun)
+    .replace(HIGH_ENTROPY_RULE.pattern, HIGH_ENTROPY_RULE.replacement);
 const applyRedactionRules = (rules: readonly RedactionRule[], text: string): string => rules.reduce((acc, rule) => acc.replace(rule.pattern, rule.replacement), text);
 export const redactSecrets = (text: string): string => applyRedactionRules(SECRET_REDACTION_RULES, text);
 export const containsCredentialToken = (text: string): boolean => applyRedactionRules(CREDENTIAL_TOKEN_RULES, text) !== text;
 export const redactSecretsFromContent = (text: string): string => applyRedactionRules(CUT_OFF_TEXT_REDACTION_RULES, text);
-export const redactSecretsDeep = (text: string): string => redactSecrets(text).replace(HIGH_ENTROPY_RULE.pattern, HIGH_ENTROPY_RULE.replacement);
+export const redactSecretsDeep = (text: string): string => redactOpaqueTokensForSending(redactSecrets(text));
 export const redactSecretsForDisplay = (text: string): string => redactOpaqueStretchesForDisplay(redactSecrets(text));
 const REDACTION_MARK = '[redacted';
 export const textCarriesARedaction = (text: string): boolean => text.includes(REDACTION_MARK);

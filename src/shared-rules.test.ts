@@ -80,6 +80,8 @@ describe('which OpenClaw calls the shared rules may judge', () => {
 
   it('never judges a call whose sent text redaction would change', () => {
     assert.equal(ruledCallOf({ toolName: 'exec', params: { command: 'mysql -u root --password=hunter2 prod' } }, POSIX), null)
+    assert.equal(ruledCallOf({ toolName: 'exec', params: { command: 'curl -H "X-Key: 0f8e2c41a9d37b65e1c04f92ab73d6e8" https://api.example.com' } }, POSIX), null)
+    assert.equal(ruledCallOf({ toolName: 'exec', params: { command: 'curl -H "X-Token: Kq3_vZ8p-Lw2xN9rT4bY7cD1fG6hJ0sAeU5iO-mQ2rTx" https://api.example.com' } }, POSIX), null)
     assert.equal(ruledCallOf({ toolName: 'exec', params: { command: 'ls‮rm' } }, POSIX), null)
     assert.equal(ruledCallOf({ toolName: 'exec', params: { command: 7 } }, POSIX), null)
     assert.equal(ruledCallOf({ toolName: 'exec', params: { command: '' } }, POSIX), null)
