@@ -38,8 +38,14 @@ const recordingFetcher = (answer: () => Promise<Response>): { readonly fetcher: 
   return { sent, fetcher: async (url, init) => { sent.push({ url, init }); return answer() } }
 }
 
+const OPEN_CONNECTION_HEARTBEAT_MS = 60_000
+
 const hangingFetcher: Fetcher = (_url, init) => new Promise((_resolve, reject) => {
-  init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+  const openConnection = setInterval(() => undefined, OPEN_CONNECTION_HEARTBEAT_MS)
+  init.signal?.addEventListener('abort', () => {
+    clearInterval(openConnection)
+    reject(new Error('aborted'))
+  })
 })
 
 describe('which OpenClaw calls the shared rules may judge', () => {
