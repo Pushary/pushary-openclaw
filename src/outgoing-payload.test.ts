@@ -19,6 +19,9 @@ interface SecretFixture {
 
 const GITHUB_TOKEN = `ghp_${'A1b2C3d4E5'.repeat(4)}`
 const OPENAI_KEY = 'sk-proj-abcdefghijklmnopqrstuvwxyz012345'
+const UNRECOGNISED_TOKEN = 'Qm7xV2kP9rT4wZ8nB3cL6yH1dF5gJ0sAeU2iO7nQ4rTx'
+const UNRECOGNISED_WORKDIR_TOKEN = 'Hd3kW9pL2mX7vQ4tR8nB1cZ6yF5gJ0sAeU2iO7nT4rK'
+const SLASHED_SECRET_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
 
 const FIXTURES: readonly SecretFixture[] = [
   {
@@ -60,6 +63,21 @@ const FIXTURES: readonly SecretFixture[] = [
     name: 'keys typed into a running session',
     event: { toolName: 'process', params: { action: 'send-keys', sessionId: 'exec-1', keys: 'export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY\n' } },
     secrets: ['wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY'],
+  },
+  {
+    name: 'an exec with a long token no credential rule recognises',
+    event: { toolName: 'exec', params: { command: `curl -H "X-Custom: ${UNRECOGNISED_TOKEN}" https://api.example.com/v1/items`, workdir: `/srv/${UNRECOGNISED_WORKDIR_TOKEN}` } },
+    secrets: [UNRECOGNISED_TOKEN, UNRECOGNISED_WORKDIR_TOKEN],
+  },
+  {
+    name: 'a gateway call with a long token no credential rule recognises',
+    event: { toolName: 'gateway', params: { action: 'config.patch', note: UNRECOGNISED_TOKEN } },
+    secrets: [UNRECOGNISED_TOKEN],
+  },
+  {
+    name: 'an exec reading a file named by a slash-holding secret key',
+    event: { toolName: 'exec', params: { command: `cat /srv/${SLASHED_SECRET_KEY}`, workdir: `build/${SLASHED_SECRET_KEY}` } },
+    secrets: SLASHED_SECRET_KEY.split('/'),
   },
 ]
 

@@ -1,5 +1,5 @@
-import { lstatSync, realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
+import { lstatSync, readdirSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OpenClawBeforeToolCallEvent } from './host-api.js'
 import { PATCH_FILE_MARKERS, PATCH_MARKER_PREFIX, PATCH_MOVE_MARKER } from './patch-hunks.js'
@@ -24,6 +24,8 @@ const MISSING_PATH_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR'])
 const WORKSPACE_HOOKS_DIRECTORY = 'hooks'
 const WORKSPACE_OPENCLAW_DIRECTORY = '.openclaw'
 const WORKSPACE_FOLDERS_OPENCLAW_LOADS: readonly string[] = [WORKSPACE_HOOKS_DIRECTORY, WORKSPACE_OPENCLAW_DIRECTORY]
+const AGENT_WORKSPACE_FOLDER = 'workspace'
+const AGENT_WORKSPACE_FOLDER_PREFIX = `${AGENT_WORKSPACE_FOLDER}-`
 const RISKY_RELATIVE_STARTS: readonly string[] = ['.pushary', '.config']
 
 export interface ServiceFileLocation {
@@ -44,6 +46,7 @@ export interface WriteGuardSystem {
   readonly realpath: (path: string) => string
   readonly mayBeSymbolicLink: (path: string) => boolean
   readonly hasOtherNames: (path: string) => boolean
+  readonly directoryEntries: (path: string) => readonly string[]
   readonly caseInsensitive: boolean
   readonly pathAliasRoots: readonly string[]
   readonly workspaceFor: (agentId: string | undefined) => string | null
@@ -69,6 +72,22 @@ interface ComparablePaths {
   readonly riskyRelativeStarts: ReadonlySet<string>
   readonly locationsFoldAsTheDiskDoes: boolean
   readonly pathAliasRoots: readonly string[]
+  readonly loaderFolderTargets: readonly string[]
+  readonly stateLinks: readonly LinkedFolder[]
+  readonly linkTargetsKnown: boolean
+}
+
+interface LinkedFolder {
+  readonly link: string
+  readonly target: string
+  readonly namesAnAgentWorkspace: boolean
+}
+
+type RememberedAnswer<T> = { readonly answered: true; readonly value: T } | { readonly answered: false; readonly error: unknown }
+
+interface AncestorSpellings {
+  readonly canonical: string
+  readonly all: readonly string[]
 }
 
 const errorCodeOf = (error: unknown): string | null =>
@@ -89,6 +108,44 @@ const canonicalPathOf = (path: string, system: WriteGuardSystem): string | null 
       current = parent
     }
   }
+}
+
+const spellingsWithEachAncestorResolved = (path: string, system: WriteGuardSystem): AncestorSpellings | null => {
+  const lexical = resolve(path)
+  const canonical = canonicalPathOf(lexical, system)
+  if (canonical === null) return null
+  const spellings: string[] = [canonical]
+  let ancestor = dirname(lexical)
+  for (;;) {
+    const canonicalAncestor = canonicalPathOf(ancestor, system)
+    if (canonicalAncestor === null) return null
+    spellings.push(join(canonicalAncestor, relative(ancestor, lexical)))
+    const parent = dirname(ancestor)
+    if (parent === ancestor) return { canonical, all: [...new Set(spellings)] }
+    ancestor = parent
+  }
+}
+
+const PATH_SEPARATORS = sep === '\\' ? /[\\/]/ : /\//
+const CURRENT_SEGMENT = '.'
+const PARENT_SEGMENT = '..'
+
+const hasParentSegment = (path: string): boolean => path.split(PATH_SEPARATORS).includes(PARENT_SEGMENT)
+
+const pathAsTheDiskWalksIt = (path: string, system: WriteGuardSystem): string | null => {
+  const { root } = parse(path)
+  let current = root
+  for (const segment of path.slice(root.length).split(PATH_SEPARATORS)) {
+    if (segment.length === 0 || segment === CURRENT_SEGMENT) continue
+    if (segment !== PARENT_SEGMENT) {
+      current = join(current, segment)
+      continue
+    }
+    const canonical = canonicalPathOf(current, system)
+    if (canonical === null) return null
+    current = dirname(canonical)
+  }
+  return current
 }
 
 const DOTLESS_I = 'ı'
@@ -132,11 +189,46 @@ const locationSpellingsOf = (locations: OpenClawStateLocations, system: WriteGua
   return [...places.flatMap(place => [place, canonicalPathOf(place, system) ?? '']), ...locations.serviceFiles.map(location => location.namePrefix)]
 }
 
+const workspaceSpellingsOf = (workspace: string, comparableWorkspace: string, system: WriteGuardSystem): readonly string[] => {
+  const spellings = spellingsWithEachAncestorResolved(workspace, system)?.all ?? [resolve(workspace)]
+  return [...new Set([comparableWorkspace, ...spellings.map(spelling => comparable(spelling, system))])]
+}
+
+const loaderFolderTargetsOf = (workspaceSpellings: readonly string[], system: WriteGuardSystem): readonly (string | null)[] =>
+  workspaceSpellings.flatMap(workspace => WORKSPACE_FOLDERS_OPENCLAW_LOADS.map(folder => {
+    const target = canonicalPathOf(join(workspace, folder), system)
+    return target === null ? null : comparable(target, system)
+  }))
+
+const namesAnAgentWorkspace = (name: string, system: WriteGuardSystem): boolean => {
+  const folder = comparable(name, system)
+  return folder === comparable(AGENT_WORKSPACE_FOLDER, system) || folder.startsWith(comparable(AGENT_WORKSPACE_FOLDER_PREFIX, system))
+}
+
+const linkedChildrenOf = (directory: string, system: WriteGuardSystem): readonly (LinkedFolder | null)[] => {
+  let names: readonly string[]
+  try {
+    names = system.directoryEntries(directory)
+  } catch (error) {
+    const code = errorCodeOf(error)
+    return code !== null && MISSING_PATH_CODES.has(code) ? [] : [null]
+  }
+  return names.map(name => join(directory, name)).filter(link => system.mayBeSymbolicLink(link)).map(link => {
+    const target = canonicalPathOf(link, system)
+    return target === null ? null : { link: comparable(link, system), target: comparable(target, system), namesAnAgentWorkspace: namesAnAgentWorkspace(basename(link), system) }
+  })
+}
+
+const isKnown = <T>(value: T | null): value is T => value !== null
+
 const comparablePathsFor = (locations: OpenClawStateLocations, system: WriteGuardSystem, agentId: string | undefined): ComparablePaths => {
   const stateDirectories = spellingsOfAll(locations.stateDirectories, system)
   const workspace = system.workspaceFor(agentId)
   const workspaceCanonical = workspace === null ? null : canonicalPathOf(workspace, system)
   const comparableWorkspace = workspaceCanonical === null ? null : comparable(workspaceCanonical, system)
+  const workspaceSpellings = workspace === null || comparableWorkspace === null ? [] : workspaceSpellingsOf(workspace, comparableWorkspace, system)
+  const loaderFolderTargets = loaderFolderTargetsOf(workspaceSpellings, system)
+  const stateLinks = stateDirectories.flatMap(state => linkedChildrenOf(state, system))
   return {
     locationsFoldAsTheDiskDoes: !system.caseInsensitive || locationSpellingsOf(locations, system, workspace).every(foldsAsTheDiskDoes),
     stateDirectories,
@@ -145,7 +237,10 @@ const comparablePathsFor = (locations: OpenClawStateLocations, system: WriteGuar
     serviceFiles: locations.serviceFiles.flatMap(location =>
       spellingsOfLocation(location.directory, system).map(directory => ({ directory, namePrefix: comparable(location.namePrefix, system) }))),
     workspace: comparableWorkspace,
-    workspaceSpellings: workspace === null || comparableWorkspace === null ? [] : [...new Set([comparableWorkspace, resolve(workspace)])],
+    workspaceSpellings,
+    loaderFolderTargets: loaderFolderTargets.filter(isKnown),
+    stateLinks: stateLinks.filter(isKnown),
+    linkTargetsKnown: loaderFolderTargets.every(isKnown) && stateLinks.every(isKnown),
     workspaceFoldersOpenClawLoads: WORKSPACE_FOLDERS_OPENCLAW_LOADS.map(folder => comparable(folder, system)),
     pathAliasRoots: system.pathAliasRoots.map(root => comparable(root, system)),
     riskyRelativeStarts: new Set([
@@ -159,23 +254,33 @@ const comparablePathsFor = (locations: OpenClawStateLocations, system: WriteGuar
 const isServiceFile = (path: string, services: readonly ServiceFileLocation[]): boolean =>
   services.some(service => firstComponentUnder(path, service.directory)?.startsWith(service.namePrefix) === true)
 
-const isInAWorkspaceFolderOpenClawLoads = (path: string, paths: ComparablePaths): boolean => {
-  if (paths.workspace === null) return false
-  const component = firstComponentUnder(path, paths.workspace)
-  return component !== null && paths.workspaceFoldersOpenClawLoads.includes(component)
-}
+const isInAWorkspaceFolderOpenClawLoads = (path: string, paths: ComparablePaths): boolean =>
+  paths.workspaceSpellings.some(workspace => {
+    const component = firstComponentUnder(path, workspace)
+    return component !== null && paths.workspaceFoldersOpenClawLoads.includes(component)
+  })
 
-const isInWorkspaceUnderState = (path: string, paths: ComparablePaths): boolean => {
-  const { workspace } = paths
-  if (workspace === null || !isSameOrInside(path, workspace)) return false
-  return paths.stateDirectories.some(state => isStrictlyInside(workspace, state))
-}
+const isInWorkspaceUnderState = (path: string, paths: ComparablePaths): boolean =>
+  paths.workspaceSpellings.some(workspace =>
+    isSameOrInside(path, workspace) && paths.stateDirectories.some(state => isStrictlyInside(workspace, state)))
+
+const isWorkspaceReachedThrough = (linked: LinkedFolder, workspace: string): boolean =>
+  workspace === linked.link || (linked.namesAnAgentWorkspace && isSameOrInside(workspace, linked.target))
+
+const isInAWorkspaceReachedThrough = (path: string, linked: LinkedFolder, paths: ComparablePaths): boolean =>
+  paths.workspaceSpellings.some(workspace => isWorkspaceReachedThrough(linked, workspace)) &&
+  paths.workspaceSpellings.some(workspace => isSameOrInside(path, workspace))
+
+const isReachedThroughAStateLink = (path: string, linked: LinkedFolder, paths: ComparablePaths): boolean =>
+  isSameOrInside(path, linked.target) && !isInAWorkspaceReachedThrough(path, linked, paths)
 
 const isProtectedLocation = (path: string, paths: ComparablePaths): boolean => {
   if (paths.configFiles.includes(path)) return true
   if (paths.protectedTrees.some(tree => isSameOrInside(path, tree))) return true
   if (isServiceFile(path, paths.serviceFiles)) return true
   if (isInAWorkspaceFolderOpenClawLoads(path, paths)) return true
+  if (paths.loaderFolderTargets.some(target => isSameOrInside(path, target))) return true
+  if (paths.stateLinks.some(linked => isReachedThroughAStateLink(path, linked, paths))) return true
   if (!paths.stateDirectories.some(state => isSameOrInside(path, state))) return false
   return !isInWorkspaceUnderState(path, paths)
 }
@@ -186,19 +291,28 @@ const foldCanBeTrustedFor = (path: string, paths: ComparablePaths, system: Write
 const isUnderAPathAlias = (location: string, paths: ComparablePaths): boolean =>
   paths.pathAliasRoots.some(root => isSameOrInside(location, root))
 
+const verdictForSpellings = (path: string, paths: ComparablePaths, system: WriteGuardSystem): PathVerdict => {
+  const spellings = spellingsWithEachAncestorResolved(path, system)
+  if (spellings === null || system.hasOtherNames(spellings.canonical)) return 'uncertain'
+  if (!spellings.all.every(spelling => foldCanBeTrustedFor(spelling, paths, system))) return 'uncertain'
+  const locations = spellings.all.map(spelling => comparable(spelling, system))
+  if (locations.some(location => isUnderAPathAlias(location, paths))) return 'uncertain'
+  return locations.some(location => isProtectedLocation(location, paths)) ? 'protected' : 'clear'
+}
+
 const verdictForAbsolute = (path: string, paths: ComparablePaths, system: WriteGuardSystem): PathVerdict => {
-  const canonical = canonicalPathOf(path, system)
-  if (canonical === null || system.hasOtherNames(canonical) || !foldCanBeTrustedFor(canonical, paths, system)) return 'uncertain'
-  const location = comparable(canonical, system)
-  if (isUnderAPathAlias(location, paths)) return 'uncertain'
-  return isProtectedLocation(location, paths) ? 'protected' : 'clear'
+  if (!paths.linkTargetsKnown) return 'uncertain'
+  if (!hasParentSegment(path)) return verdictForSpellings(path, paths, system)
+  const walked = pathAsTheDiskWalksIt(path, system)
+  if (walked === null) return 'uncertain'
+  return worstOf([verdictForSpellings(path, paths, system), verdictForSpellings(walked, paths, system)])
 }
 
 const firstComponentOf = (relativePath: string): string => normalize(relativePath).split(/[\\/]/).find(part => part.length > 0) ?? ''
 
 const expandedHome = (path: string, osHome: string): string =>
   path === HOME_PREFIX || path.startsWith(`${HOME_PREFIX}/`) || (process.platform === 'win32' && path.startsWith(`${HOME_PREFIX}\\`))
-    ? join(osHome, path.slice(HOME_PREFIX.length))
+    ? `${osHome}${path.slice(HOME_PREFIX.length)}`
     : path
 
 const spellingsOf = (raw: string): readonly string[] => {
@@ -226,8 +340,6 @@ const worstOf = (verdicts: readonly PathVerdict[]): PathVerdict => {
   return 'clear'
 }
 
-const PARENT_SEGMENT = '..'
-
 const leadingClimbsOf = (relativePath: string): number => {
   const parts = normalize(relativePath).split(/[\\/]/)
   const firstOther = parts.findIndex(part => part !== PARENT_SEGMENT)
@@ -240,18 +352,22 @@ const ancestorsUpTo = (directory: string, levels: number): readonly string[] => 
   return ancestors
 }
 
-const landingPlacesOf = (relativePath: string, workspaces: readonly string[], others: readonly string[]): readonly string[] => {
+const placesFrom = (relativePath: string, directories: readonly string[]): readonly string[] =>
+  directories.map(directory => `${directory}${sep}${relativePath}`)
+
+const workspaceLandingPlacesOf = (relativePath: string, workspaces: readonly string[]): readonly string[] => {
   const climbs = leadingClimbsOf(relativePath)
   const rest = normalize(relativePath).split(/[\\/]/).slice(climbs).join(sep)
   const fromInsideTheWorkspace = workspaces.flatMap(workspace => ancestorsUpTo(workspace, climbs).map(base => join(base, rest)))
-  return [...fromInsideTheWorkspace, ...[...workspaces, ...others].map(directory => resolve(directory, relativePath))]
+  return [...fromInsideTheWorkspace, ...placesFrom(relativePath, workspaces)]
 }
 
 const verdictForPath = (path: string, paths: ComparablePaths, system: WriteGuardSystem): PathVerdict => {
   if (isAbsolute(path)) return verdictForAbsolute(path, paths, system)
   if (paths.riskyRelativeStarts.has(comparable(firstComponentOf(path), system))) return 'protected'
   if (paths.workspace === null) return 'uncertain'
-  return worstOf(landingPlacesOf(path, paths.workspaceSpellings, system.otherWorkingDirectories).map(place => verdictForAbsolute(place, paths, system)))
+  const places = [...workspaceLandingPlacesOf(path, paths.workspaceSpellings), ...placesFrom(path, system.otherWorkingDirectories)]
+  return worstOf(places.map(place => verdictForAbsolute(place, paths, system)))
 }
 
 export const withoutHostArgumentTails = (path: string): string => path.replace(HOST_PATH_ARGUMENT_TAILS, '').trim()
@@ -297,10 +413,41 @@ const rawTargetsOf = (toolId: string, event: OpenClawBeforeToolCallEvent): reado
   return [event.params[PATH_PARAMETER]]
 }
 
-export const writesIntoOpenClaw = (locations: OpenClawStateLocations, system: WriteGuardSystem, call: FileWriteCall): boolean => {
+const rememberedAnswerOf = <T>(answers: Map<string, RememberedAnswer<T>>, path: string, ask: (path: string) => T): RememberedAnswer<T> => {
+  const known = answers.get(path)
+  if (known !== undefined) return known
+  let answer: RememberedAnswer<T>
+  try {
+    answer = { answered: true, value: ask(path) }
+  } catch (error) {
+    answer = { answered: false, error }
+  }
+  answers.set(path, answer)
+  return answer
+}
+
+const rememberingAnswers = <T>(ask: (path: string) => T): ((path: string) => T) => {
+  const answers = new Map<string, RememberedAnswer<T>>()
+  return path => {
+    const answer = rememberedAnswerOf(answers, path, ask)
+    if (answer.answered) return answer.value
+    throw answer.error
+  }
+}
+
+const systemRememberingAnswers = (system: WriteGuardSystem): WriteGuardSystem => ({
+  ...system,
+  realpath: rememberingAnswers(system.realpath),
+  mayBeSymbolicLink: rememberingAnswers(system.mayBeSymbolicLink),
+  hasOtherNames: rememberingAnswers(system.hasOtherNames),
+  directoryEntries: rememberingAnswers(system.directoryEntries),
+})
+
+export const writesIntoOpenClaw = (locations: OpenClawStateLocations, guardSystem: WriteGuardSystem, call: FileWriteCall): boolean => {
   if (!FILE_WRITING_TOOLS.includes(call.toolId)) return false
   const targets = rawTargetsOf(call.toolId, call.event)
   if (targets === null) return true
+  const system = systemRememberingAnswers(guardSystem)
   const paths = comparablePathsFor(locations, system, call.agentId)
   return targets.some(target => verdictForRawPath(target, paths, system) !== 'clear')
 }
@@ -362,10 +509,13 @@ export const spawnsOutsideTheWorkspace = (locations: OpenClawStateLocations, sys
   const { params } = call.event
   if (startsAnAcpSession(params) || namesAFolderItCannotSee(params)) return true
   if (params[SPAWN_FOLDER_PARAMETER] === undefined) return false
-  return spawnFolderVerdict(params[SPAWN_FOLDER_PARAMETER], comparablePathsFor(locations, system, call.agentId), system) !== 'clear'
+  const remembering = systemRememberingAnswers(system)
+  return spawnFolderVerdict(params[SPAWN_FOLDER_PARAMETER], comparablePathsFor(locations, remembering, call.agentId), remembering) !== 'clear'
 }
 
 export const nodeRealpath = (path: string): string => realpathSync(path)
+
+export const nodeDirectoryEntries = (path: string): readonly string[] => readdirSync(path)
 
 export const nodeMayBeSymbolicLink = (path: string): boolean => {
   try {

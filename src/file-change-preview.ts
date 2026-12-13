@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { isRecord } from './parameter-redaction.js'
 import { columnZeroTargetsOf, patchHunksOf, patchTextOf, type PatchHunk } from './patch-hunks.js'
 import { APPLY_PATCH_TOOL, EDIT_TOOL, isPlainPath, patchTargetsOf, withoutHostArgumentTails, WRITE_TOOL } from './protected-writes.js'
-import { redactSecrets, redactSecretsDeep } from './redaction.js'
+import { redactSecretsDeep, redactSecretsForDisplay } from './redaction.js'
 import { withHiddenCharactersShown } from './visible-text.js'
 
 export const WRITE_OPERATION = 'write'
@@ -146,7 +146,7 @@ const shownPatchOf = (patch: string): ShownPatch => {
   return { paths, body: shownPatchBodyOf(patch, hunks) }
 }
 
-const sendablePath = (path: string): string => redactSecrets(withHiddenCharactersShown(path))
+const sendablePath = (path: string): string => redactSecretsForDisplay(withHiddenCharactersShown(path))
 
 const lineCountOf = (text: string): number => {
   if (text.length === 0) return 0

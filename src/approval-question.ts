@@ -2,7 +2,7 @@ import { commandPreviewOf, type CommandPreview } from './command-preview.js'
 import { fileChangePreviewOf, PATCH_OPERATION, type FileChangePreview } from './file-change-preview.js'
 import type { OpenClawBeforeToolCallEvent } from './host-api.js'
 import { serializedWithCredentialsRedacted } from './parameter-redaction.js'
-import { redactSecrets, redactSecretsDeep } from './redaction.js'
+import { redactSecretsDeep, redactSecretsForDisplay } from './redaction.js'
 import { SESSIONS_SPAWN_TOOL, SPAWN_FOLDER_PARAMETER, startsAnAcpSession } from './protected-writes.js'
 import { AGENT_LABEL, hostToolId } from './settings.js'
 import { withHiddenCharactersShown } from './visible-text.js'
@@ -61,7 +61,7 @@ const describedCall = (event: OpenClawBeforeToolCallEvent): CallDescription => {
   const preview = commandPreviewOf(event.params, PARAMETERS_THE_CONTEXT_SHOWS)
   if (preview !== null) return { kind: 'command', preview }
   const visible = withHiddenCharactersShown(serializedWithCredentialsRedacted(event.params))
-  return { kind: 'parameters', line: redactSecrets(visible), body: redactSecretsDeep(visible) }
+  return { kind: 'parameters', line: redactSecretsForDisplay(visible), body: redactSecretsDeep(visible) }
 }
 
 const READ_IT_ALL = 'Read all of it before you answer.'
@@ -96,7 +96,7 @@ const fileChangeQuestion = (change: FileChangePreview): string => {
   return `Allow ${AGENT_LABEL} to ${asked}? Read the change before you answer.`
 }
 
-const quotedForQuestion = (text: string): string => `\`${truncated(collapsed(redactSecrets(withHiddenCharactersShown(text))), QUESTION_SUMMARY_MAX)}\``
+const quotedForQuestion = (text: string): string => `\`${truncated(collapsed(redactSecretsForDisplay(withHiddenCharactersShown(text))), QUESTION_SUMMARY_MAX)}\``
 
 const spawnQuestion = (event: OpenClawBeforeToolCallEvent, note: string): string | null => {
   if (event.toolName !== SESSIONS_SPAWN_TOOL) return null
@@ -152,7 +152,7 @@ const actionBodyOf = (description: CallDescription): string => {
 }
 
 export const approvalPreviewFor = (event: OpenClawBeforeToolCallEvent, agentName: string): ApprovalPreview => {
-  const toolName = truncated(withHiddenCharactersShown(event.toolName.trim()), TOOL_NAME_MAX)
+  const toolName = truncated(redactSecretsForDisplay(withHiddenCharactersShown(event.toolName.trim())), TOOL_NAME_MAX)
   const description = describedCall(event)
   const actionBody = actionBodyOf(description)
   if (actionBody.length > ACTION_BODY_MAX) return { kind: 'too_long', toolName, length: actionBody.length }
@@ -160,7 +160,7 @@ export const approvalPreviewFor = (event: OpenClawBeforeToolCallEvent, agentName
     kind: 'reviewable',
     question: {
       question: questionFor(toolName, description, event),
-      context: truncated(redactSecrets(withHiddenCharactersShown(contextLines(event, agentName, description).join(' '))), CONTEXT_MAX),
+      context: truncated(redactSecretsForDisplay(withHiddenCharactersShown(contextLines(event, agentName, description).join(' '))), CONTEXT_MAX),
       toolName,
       toolTarget: targetOf(description),
       action: truncated(collapsed(actionLineOf(description)), ACTION_MAX),

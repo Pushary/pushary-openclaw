@@ -1,5 +1,5 @@
 import { isCredentialName, isRecord, REDACTED_VALUE, serializedWithCredentialsRedacted } from './parameter-redaction.js'
-import { redactSecrets, redactSecretsDeep } from './redaction.js'
+import { redactSecretsDeep, redactSecretsForDisplay } from './redaction.js'
 import { withHiddenCharactersShown } from './visible-text.js'
 
 export interface CommandPreview {
@@ -69,7 +69,7 @@ const sectionsOf = (environment: readonly EnvironmentEntry[], otherParameters: s
 const oneLineOf = (environment: readonly EnvironmentEntry[], otherParameters: string | null, command: string): string =>
   [...environment.map(entry => entry.assignment), command, ...(otherParameters === null ? [] : [`(${otherParameters})`])].join(' ')
 
-const displayed = (text: string): string => redactSecrets(withHiddenCharactersShown(text))
+const displayed = (text: string): string => redactSecretsForDisplay(withHiddenCharactersShown(text))
 
 export const commandPreviewOf = (params: Readonly<Record<string, unknown>>, shownElsewhere: readonly string[]): CommandPreview | null => {
   const found = commandParameterOf(params)

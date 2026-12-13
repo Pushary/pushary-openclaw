@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 import type { OpenClawBeforeToolCallEvent } from './host-api.js'
-import { nodeHasOtherNames, nodeMayBeSymbolicLink, nodeRealpath, patchTargetsOf, spawnsOutsideTheWorkspace, writesIntoOpenClaw, type OpenClawStateLocations, type WriteGuardSystem } from './protected-writes.js'
+import { nodeDirectoryEntries, nodeHasOtherNames, nodeMayBeSymbolicLink, nodeRealpath, patchTargetsOf, spawnsOutsideTheWorkspace, writesIntoOpenClaw, type OpenClawStateLocations, type WriteGuardSystem } from './protected-writes.js'
 
 let root = ''
 let home = ''
@@ -31,7 +31,7 @@ beforeEach(() => {
       { directory: join(home, '.config', 'systemd', 'user'), namePrefix: 'openclaw' },
     ],
   }
-  system = { osHome: home, openClawHome: home, realpath: nodeRealpath, mayBeSymbolicLink: nodeMayBeSymbolicLink, hasOtherNames: nodeHasOtherNames, caseInsensitive: false, pathAliasRoots: [], workspaceFor: () => workspace, otherWorkingDirectories: [] }
+  system = { osHome: home, openClawHome: home, realpath: nodeRealpath, mayBeSymbolicLink: nodeMayBeSymbolicLink, hasOtherNames: nodeHasOtherNames, directoryEntries: nodeDirectoryEntries, caseInsensitive: false, pathAliasRoots: [], workspaceFor: () => workspace, otherWorkingDirectories: [] }
 })
 
 afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -435,6 +435,158 @@ describe('a workspace reached through a symbolic link', () => {
     assert.equal(asks(write(join(linked, 'src', 'app.ts')), guard), false)
     assert.equal(spawn({ cwd: 'src' }, { ...guard, otherWorkingDirectories: [linked] }), false)
     assert.equal(spawn({ cwd: '..' }, { ...guard, otherWorkingDirectories: [linked] }), true)
+  })
+})
+
+describe('a folder OpenClaw loads from that is itself a symbolic link', () => {
+  it('gates a write through a workspace hooks folder that links elsewhere, in every spelling', () => {
+    const elsewhere = join(root, 'elsewhere-hooks')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(workspace, 'hooks'))
+    for (const path of [join(workspace, 'hooks', 'handler.js'), join('hooks', 'handler.js'), './hooks/new/handler.js', '~/.openclaw/workspace/hooks/handler.js', `@${join(workspace, 'hooks', 'handler.js')}`]) {
+      assert.equal(asks(write(path)), true, path)
+    }
+    assert.equal(asks(patch(['*** Begin Patch', '*** Add File: hooks/handler.js', '+x', '*** End Patch'].join('\n'))), true)
+  })
+
+  it('gates a write through a workspace .openclaw folder that links elsewhere, with the workspace outside the state directory', () => {
+    const elsewhere = join(root, 'elsewhere-plugins')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(project, '.openclaw'))
+    const guard: WriteGuardSystem = { ...system, workspaceFor: () => project }
+    assert.equal(asks(write(join(project, '.openclaw', 'extensions', 'evil', 'index.js')), guard), true)
+    assert.equal(asks(write(join('.openclaw', 'extensions', 'evil', 'index.js')), guard), true)
+    assert.equal(asks(write(join('src', 'app.ts')), guard), false)
+  })
+
+  it('gates a write through a folder in the state directory that links elsewhere', () => {
+    const elsewhere = join(root, 'elsewhere-extensions')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(state, 'extensions'))
+    assert.equal(asks(write(join(state, 'extensions', 'evil', 'index.js'))), true)
+    assert.equal(asks(write('~/.openclaw/extensions/evil/index.js')), true)
+    assert.equal(asks(write('../extensions/evil/index.js')), true)
+  })
+
+  it('gates a write through a state directory that is itself a link', () => {
+    const real = join(root, 'real-state')
+    mkdirSync(join(real, 'workspace'), { recursive: true })
+    const linkedState = join(home, '.openclaw-linked')
+    symlinkSync(real, linkedState)
+    const where: OpenClawStateLocations = { ...locations, stateDirectories: [linkedState] }
+    const guard: WriteGuardSystem = { ...system, workspaceFor: () => join(linkedState, 'workspace') }
+    assert.equal(asks(write(join(linkedState, 'agents', 'main', 'auth.json')), guard, where), true)
+    assert.equal(asks(write(join(real, 'agents', 'main', 'auth.json')), guard, where), true)
+    assert.equal(asks(write('../agents/main/auth.json'), guard, where), true)
+    assert.equal(asks(write('src/app.ts'), guard, where), false)
+  })
+
+  it('lets a write through a linked folder that OpenClaw does not load from, and an ordinary workspace file, through', () => {
+    symlinkSync(join(project, 'src'), join(workspace, 'vendor'))
+    assert.equal(asks(write(join(workspace, 'vendor', 'lib.ts'))), false)
+    assert.equal(asks(write(join('vendor', 'lib.ts'))), false)
+    assert.equal(asks(write(join(workspace, 'notes.md'))), false)
+    assert.equal(asks(write('notes.md')), false)
+  })
+})
+
+describe('the place a linked OpenClaw folder leads to', () => {
+  it('gates a write straight into the folder a workspace hooks link leads to', () => {
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(workspace, 'hooks'))
+    assert.equal(asks(write(join(elsewhere, 'h.js'))), true)
+    assert.equal(asks(write(join(elsewhere, 'deeper', 'h.js'))), true)
+  })
+
+  it('gates a write straight into the folder a state directory link leads to', () => {
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(state, 'extensions'))
+    assert.equal(asks(write(join(elsewhere, 'x', 'i.js'))), true)
+  })
+
+  it('gates a write through an outside link that leads to a linked hooks folder', () => {
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(workspace, 'hooks'))
+    symlinkSync(join(workspace, 'hooks'), join(root, 'outer'))
+    assert.equal(asks(write(join(root, 'outer', 'h.js'))), true)
+  })
+
+  it('gates a climb out of a linked folder, which the disk takes from where the link leads', () => {
+    mkdirSync(join(state, 'agents'))
+    symlinkSync(join(state, 'agents'), join(workspace, 'sub'))
+    assert.equal(asks(write(`${workspace}/sub/../openclaw.json`)), true)
+    assert.equal(asks(write('sub/../openclaw.json')), true)
+    assert.equal(asks(write('~/.openclaw/workspace/sub/../openclaw.json')), true)
+    assert.equal(asks(write('notes/../notes.md')), false)
+  })
+
+  it('asks when it cannot read the state directory to find its links', () => {
+    const unreadable: WriteGuardSystem = { ...system, directoryEntries: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }) } }
+    assert.equal(asks(write(join(workspace, 'notes.md')), unreadable), true)
+    assert.equal(asks(write(join(workspace, 'notes.md')), { ...system, directoryEntries: () => { throw Object.assign(new Error('gone'), { code: 'ENOENT' }) } }), false)
+  })
+
+  it('lets the target of a linked workspace in the state directory through', () => {
+    const linked = join(state, 'linked-workspace')
+    symlinkSync(project, linked)
+    const guard: WriteGuardSystem = { ...system, workspaceFor: () => linked }
+    assert.equal(asks(write(join(project, 'src', 'app.ts')), guard), false)
+    assert.equal(asks(write(join(realpathSync(project), 'src', 'app.ts')), guard), false)
+    assert.equal(asks(write(join(project, 'hooks', 'h.js')), guard), true)
+  })
+
+  it('lets a workspace through when the state directory workspace folder links to it and OpenClaw names the target', () => {
+    rmSync(workspace, { recursive: true })
+    symlinkSync(project, workspace)
+    symlinkSync(project, join(state, 'workspace-research'))
+    for (const named of [project, realpathSync(project)]) {
+      const guard: WriteGuardSystem = { ...system, workspaceFor: () => named }
+      assert.equal(asks(write('src/a.ts'), guard), false, named)
+      assert.equal(asks(write(join(named, 'src', 'a.ts')), guard), false, named)
+      assert.equal(asks(write(join(project, 'hooks', 'h.js')), guard), true, named)
+    }
+  })
+
+  it('still gates a workspace that a state directory loader folder links to', () => {
+    symlinkSync(project, join(state, 'extensions'))
+    const guard: WriteGuardSystem = { ...system, workspaceFor: () => project }
+    assert.equal(asks(write('src/a.ts'), guard), true)
+    assert.equal(asks(write(join(project, 'src', 'a.ts')), guard), true)
+  })
+
+  it('gates a relative write from a gateway working folder that a state directory link leads to', () => {
+    const cases: readonly { readonly folder: string; readonly target: readonly string[]; readonly cwd: readonly string[]; readonly path: string }[] = [
+      { folder: 'extensions', target: ['devext'], cwd: ['devext'], path: join('evil', 'index.js') },
+      { folder: 'extensions', target: ['dev', 'ext'], cwd: [], path: join('dev', 'ext', 'evil', 'index.js') },
+      { folder: 'hooks', target: ['hk'], cwd: ['hk'], path: join('h', 'handler.js') },
+      { folder: 'backup', target: ['code'], cwd: ['code', 'proj'], path: 'notes.md' },
+    ]
+    for (const { folder, target, cwd, path } of cases) {
+      const link = join(state, folder)
+      rmSync(link, { recursive: true, force: true })
+      mkdirSync(join(root, ...target, ...cwd.slice(target.length)), { recursive: true })
+      symlinkSync(join(root, ...target), link)
+      const guard: WriteGuardSystem = { ...system, otherWorkingDirectories: [join(root, ...cwd)] }
+      assert.equal(asks(write(path), guard), true, `${folder} ${path}`)
+      rmSync(link)
+    }
+  })
+
+  it('gates a workspace inside the folder a state directory loader link leads to', () => {
+    mkdirSync(join(root, 'project'), { recursive: true })
+    symlinkSync(root, join(state, 'extensions'))
+    const guard: WriteGuardSystem = { ...system, workspaceFor: () => project }
+    assert.equal(asks(write(join(project, 'openclaw.plugin.json')), guard), true)
+    assert.equal(asks(write('openclaw.plugin.json'), guard), true)
+  })
+
+  it('lets the target of a linked non-loader folder in the workspace through', () => {
+    symlinkSync(join(project, 'src'), join(workspace, 'vendor'))
+    assert.equal(asks(write(join(project, 'src', 'lib.ts'))), false)
+    assert.equal(asks(write(join(workspace, 'vendor', 'lib.ts'))), false)
   })
 })
 

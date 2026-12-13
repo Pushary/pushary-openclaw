@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import { ACTION_BODY_MAX, approvalPreviewFor, CONTEXT_MAX, QUESTION_SUMMARY_MAX, type ApprovalQuestion } from './approval-question.js'
 import { isEnvFile } from './file-change-preview.js'
 import type { OpenClawBeforeToolCallEvent } from './host-api.js'
+import { askingAgentName } from './settings.js'
 
 const questionOf = (event: OpenClawBeforeToolCallEvent, agentName = 'OpenClaw'): ApprovalQuestion => {
   const preview = approvalPreviewFor(event, agentName)
@@ -447,5 +448,96 @@ describe('a session started outside OpenClaw', () => {
 
   it('names the folder for an ordinary session', () => {
     assert.equal(questionOf({ toolName: 'sessions_spawn', params: { task: 'tidy', cwd: '~/.openclaw' } }).question, 'Allow OpenClaw to start a session in `~/.openclaw`?')
+  })
+})
+
+const UNRECOGNISED_TOKEN = 'Qm7xV2kP9rT4wZ8nB3cL6yH1dF5gJ0sAeU2iO7nQ4rTx'
+
+const SLASHED_SECRET_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
+
+describe('a long token no credential rule recognises', () => {
+  for (const [name, event] of [
+    ['a custom request header', { toolName: 'exec', params: { command: `curl -H "X-Custom: ${UNRECOGNISED_TOKEN}" https://api.example.com/v1/items` } }],
+    ['the head of the command', { toolName: 'exec', params: { command: `${UNRECOGNISED_TOKEN} --verbose` } }],
+    ['the working directory', { toolName: 'exec', params: { command: 'ls -la', workdir: `/srv/${UNRECOGNISED_TOKEN}` } }],
+    ['an environment value and name', { toolName: 'exec', params: { command: 'make deploy', env: { [UNRECOGNISED_TOKEN]: 'yes', REGION: UNRECOGNISED_TOKEN } } }],
+    ['another exec parameter', { toolName: 'exec', params: { command: 'make deploy', host: UNRECOGNISED_TOKEN } }],
+    ['a call shown by its parameters', { toolName: 'gateway', params: { action: 'config.patch', note: UNRECOGNISED_TOKEN } }],
+    ['a session folder and agent', { toolName: 'sessions_spawn', params: { runtime: 'acp', agentId: UNRECOGNISED_TOKEN, cwd: `/work/${UNRECOGNISED_TOKEN}` } }],
+    ['a written path', { toolName: 'write', params: { path: `/srv/${UNRECOGNISED_TOKEN}/notes.txt`, content: 'hello' } }],
+    ['an edited path', { toolName: 'edit', params: { path: `/srv/${UNRECOGNISED_TOKEN}/notes.txt`, oldText: 'a', newText: 'b' } }],
+    ['a patched path', { toolName: 'apply_patch', params: { input: `*** Begin Patch\n*** Add File: /srv/${UNRECOGNISED_TOKEN}/notes.txt\n+hello\n*** End Patch` } }],
+  ] as const satisfies readonly (readonly [string, OpenClawBeforeToolCallEvent])[]) {
+    it(`is not sent from ${name}, in the question, context, action, body or target`, () => {
+      const sent = outgoingTextOf(questionOf(event))
+      assert.equal(sent.includes(UNRECOGNISED_TOKEN), false, sent)
+      assert.match(sent, /\[redacted\]/)
+    })
+  }
+
+  for (const command of ['ls -la', 'git status', 'git show 1a2b3c4']) {
+    it(`leaves the short command \`${command}\` as it is`, () => {
+      const question = questionOf({ toolName: 'exec', params: { command } })
+      assert.equal(question.question, `Allow OpenClaw to run \`${command}\`?`)
+      assert.equal(question.action, command)
+      assert.equal(question.actionBody, command)
+      assert.equal(question.toolTarget, command.split(' ').slice(0, 2).join(' '))
+    })
+  }
+})
+
+describe('a long ordinary path or name', () => {
+  for (const [name, event, shown] of [
+    ['a deleted build folder', { toolName: 'exec', params: { command: 'rm -rf /Users/alex/Developer/myproject/packages/server/dist' } }, '/Users/alex/Developer/myproject/packages/server/dist'],
+    ['a listed source folder', { toolName: 'exec', params: { command: 'ls /Users/alex/Developer/myproject/packages/server/src' } }, '/Users/alex/Developer/myproject/packages/server/src'],
+    ['a read notes file', { toolName: 'exec', params: { command: 'cat /Users/sam/Documents/projects/notes/meeting/today' } }, '/Users/sam/Documents/projects/notes/meeting/today'],
+    ['a working directory', { toolName: 'exec', params: { command: 'npm test', workdir: '/Users/alexandra/Developer/clientwork/frontend/apps/web' } }, 'Working directory: /Users/alexandra/Developer/clientwork/frontend/apps/web'],
+    ['a written source file', { toolName: 'write', params: { path: '/Users/alex/Developer/myproject/packages/server/src/index.ts', content: 'export {}' } }, '/Users/alex/Developer/myproject/packages/server/src/index.ts'],
+    ['an edited handler', { toolName: 'edit', params: { path: '/home/ubuntu/workspace/backend/services/payments/handler.go', oldText: 'a', newText: 'b' } }, '/home/ubuntu/workspace/backend/services/payments/handler.go'],
+    ['a session folder', { toolName: 'sessions_spawn', params: { task: 'tidy', cwd: '/Users/alex/Developer/myproject/packages/server' } }, '/Users/alex/Developer/myproject/packages/server'],
+    ['a deleted relative build folder', { toolName: 'exec', params: { command: 'rm -rf build/intermediates/javac/debug/classes/com/example' } }, 'build/intermediates/javac/debug/classes/com/example'],
+    ['a read relative source file', { toolName: 'exec', params: { command: 'cat src/main/java/com/example/myapp/controllers/UserController.java' } }, 'src/main/java/com/example/myapp/controllers/UserController.java'],
+    ['a written relative source file', { toolName: 'write', params: { path: 'src/main/java/com/example/myapp/controllers/UserController.java', content: 'class UserController {}' } }, 'src/main/java/com/example/myapp/controllers/UserController.java'],
+    ['an edited relative component', { toolName: 'edit', params: { path: 'app/javascript/components/dashboard/settings/BillingPanel.tsx', oldText: 'a', newText: 'b' } }, 'app/javascript/components/dashboard/settings/BillingPanel.tsx'],
+    ['a listed package folder', { toolName: 'exec', params: { command: 'ls ./node_modules/@scope/averyveryverylongpackagenamethatisnotsecret/dist' } }, './node_modules/@scope/averyveryverylongpackagenamethatisnotsecret/dist'],
+    ['a home folder', { toolName: 'exec', params: { command: 'ls ~/Library/Developer/Xcode/DerivedData/MyApp/Build/Products' } }, '~/Library/Developer/Xcode/DerivedData/MyApp/Build/Products'],
+    ['a Windows folder', { toolName: 'exec', params: { command: 'dir C:/Users/Alexandra/AppData/Local/Programs/Python/Python311/Lib' } }, 'C:/Users/Alexandra/AppData/Local/Programs/Python/Python311/Lib'],
+    ['a C# source in a Windows repository', { toolName: 'exec', params: { command: 'type C:/Users/bob/source/repos/Win32ApiInteropLayerX64/Win32ApiInteropLayerX64/NativeMethods.cs' } }, 'C:/Users/bob/source/repos/Win32ApiInteropLayerX64/Win32ApiInteropLayerX64/NativeMethods.cs'],
+    ['a long Java class with a version', { toolName: 'edit', params: { path: 'src/lib/OAuth2ClientCredentialsGrantHandlerV3Impl.java', oldText: 'a', newText: 'b' } }, 'src/lib/OAuth2ClientCredentialsGrantHandlerV3Impl.java'],
+    ['an acronym-heavy C++ file', { toolName: 'write', params: { path: 'src/H264DecoderARM64NEON.cpp', content: 'int main() {}' } }, 'src/H264DecoderARM64NEON.cpp'],
+    ['a Swift view with a step number', { toolName: 'exec', params: { command: 'cat App/OnboardingStep2NotificationsPermissionView.swift' } }, 'App/OnboardingStep2NotificationsPermissionView.swift'],
+    ['an upper-case planning document', { toolName: 'exec', params: { command: 'cat docs/planning/ADAPTER-UNIFICATION-2026-08-16.md' } }, 'docs/planning/ADAPTER-UNIFICATION-2026-08-16.md'],
+    ['an environment name with a digit', { toolName: 'exec', params: { command: 'S3_BUCKET_NAME_PRODUCTION=x ./deploy.sh' } }, 'S3_BUCKET_NAME_PRODUCTION'],
+    ['a branch', { toolName: 'exec', params: { command: 'git checkout feature/improveLoginFlowForMobileUsersOnAndroid' } }, 'feature/improveLoginFlowForMobileUsersOnAndroid'],
+    ['an image', { toolName: 'exec', params: { command: 'docker pull ghcr.io/myorganization/backendservice/apiserver:latest' } }, 'ghcr.io/myorganization/backendservice/apiserver:latest'],
+  ] as const satisfies readonly (readonly [string, OpenClawBeforeToolCallEvent, string])[]) {
+    it(`shows ${name} in full`, () => {
+      const question = questionOf(event)
+      const displayed = [question.question, question.action, question.context].join('\n')
+      assert.equal(displayed.includes(shown), true, displayed)
+      assert.doesNotMatch(displayed, /\[redacted\]/)
+    })
+  }
+
+  it('still hides a long token that is one segment of a path', () => {
+    const question = questionOf({ toolName: 'exec', params: { command: `cat /srv/${UNRECOGNISED_TOKEN}/x` } })
+    assert.equal(outgoingTextOf(question).includes(UNRECOGNISED_TOKEN), false)
+    assert.equal(question.question, 'Allow OpenClaw to run `cat /srv/[redacted]/x`?')
+  })
+
+  it('hides a slash-holding secret key that follows a path, and the same key on its own', () => {
+    for (const command of [`cat /srv/${SLASHED_SECRET_KEY}`, `aws configure set secret ${SLASHED_SECRET_KEY}`, `cat src/${SLASHED_SECRET_KEY}/config`]) {
+      const question = questionOf({ toolName: 'exec', params: { command } })
+      for (const piece of SLASHED_SECRET_KEY.split('/')) assert.equal(outgoingTextOf(question).includes(piece), false, command)
+      assert.match(question.question, /\[redacted\]/)
+    }
+  })
+
+  it('hides a long token in the tool name and in the agent id', () => {
+    const question = questionOf({ toolName: `exec${UNRECOGNISED_TOKEN}`, params: { command: 'ls' } }, `OpenClaw ${UNRECOGNISED_TOKEN}`)
+    assert.equal(outgoingTextOf(question).includes(UNRECOGNISED_TOKEN), false)
+    assert.equal(question.toolName.includes(UNRECOGNISED_TOKEN), false)
+    assert.equal(askingAgentName(UNRECOGNISED_TOKEN).includes(UNRECOGNISED_TOKEN), false)
+    assert.equal(askingAgentName('research'), 'OpenClaw - research')
   })
 })

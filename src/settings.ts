@@ -1,5 +1,6 @@
 import type { OpenClawBeforeToolCallEvent, OpenClawToolMatcher } from './host-api.js'
 import { FILE_WRITING_TOOLS, SESSIONS_SPAWN_TOOL } from './protected-writes.js'
+import { redactSecretsForDisplay } from './redaction.js'
 
 export const PLUGIN_ID = 'pushary'
 export const PLUGIN_NAME = 'Pushary'
@@ -132,7 +133,7 @@ export const needsApproval = (settings: GateSettings, event: OpenClawBeforeToolC
 }
 
 export const askingAgentName = (openClawAgentId: string | undefined): string => {
-  const agentId = openClawAgentId?.trim().slice(0, AGENT_ID_MAX_LENGTH)
+  const agentId = openClawAgentId === undefined ? undefined : redactSecretsForDisplay(openClawAgentId.trim()).slice(0, AGENT_ID_MAX_LENGTH)
   return agentId && agentId !== DEFAULT_OPENCLAW_AGENT_ID
     ? `${AGENT_LABEL}${AGENT_NAME_SEPARATOR}${agentId}`
     : AGENT_LABEL

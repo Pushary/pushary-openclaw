@@ -50,6 +50,8 @@ const credentialTokenRules = (shapes: LooseSecretShapes): readonly RedactionRule
     { pattern: /\bAKIA[0-9A-Z]{16}\b/g, replacement: '[redacted]' },
     { pattern: /\bnpm_[A-Za-z0-9]{36}\b/g, replacement: '[redacted]' },
     { pattern: /\bxai-[A-Za-z0-9]{16,}\b/g, replacement: '[redacted]' },
+    { pattern: /\bhf_[A-Za-z0-9]{30,}\b/g, replacement: '[redacted]' },
+    { pattern: /\bdapi[0-9a-f]{32}(?:-[0-9]+)?\b/g, replacement: '[redacted]' },
     { pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, replacement: '[redacted]' },
     { pattern: new RegExp(String.raw `\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)${shapes.urlPassword}@`, 'gi'), replacement: '$1[redacted]@' },
 ];
@@ -63,10 +65,170 @@ export const SECRET_REDACTION_RULES: readonly RedactionRule[] = secretRedactionR
 const CREDENTIAL_TOKEN_RULES: readonly RedactionRule[] = credentialTokenRules(DISPLAYED_SECRET_SHAPES);
 const CUT_OFF_TEXT_REDACTION_RULES: readonly RedactionRule[] = secretRedactionRules(CUT_OFF_SECRET_SHAPES);
 const HIGH_ENTROPY_RULE = { pattern: /[A-Za-z0-9+/]{40,}={0,2}/g, replacement: '[redacted]' } as const;
+const BASE64_ALPHABET_RUN = /[A-Za-z0-9+/]+={0,2}/g;
+const BASE64_PADDING = /=+$/;
+const URL_SAFE_RUN = /[A-Za-z0-9_-]{20,}/g;
+const URL_SAFE_SEPARATOR = /[-_]/;
+const UPPER_CASE_WORD_PIECE = /^([A-Z]{3,})[0-9]*$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HEX_DIGEST = /^[0-9a-f]{32,}$/i;
+const FILE_EXTENSION_AHEAD = /^\.[A-Za-z][A-Za-z0-9]{0,6}(?![A-Za-z0-9])/;
+const PATH_SEPARATOR = '/';
+const OPAQUE_STRETCH_MIN_LENGTH = 20;
+const OPAQUE_SEGMENT_MIN_LENGTH = 40;
+const BRIDGING_SEGMENT_MAX_LENGTH = 4;
+const WORD_SHARE_OF_A_SECRET_WITH_EVERY_CLASS = 0.6;
+const WORD_SHARE_OF_A_SECRET = 0.4;
+const DISPLAYED_REDACTION = '[redacted]';
+const PLAIN_PATH_SEGMENT = /^(?:[A-Z]?[a-z]+[0-9]*|[0-9]+)$/;
+const VOWEL = /[aeiou]/i;
+const NAME_TOKEN = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+|[^A-Za-z0-9]+/g;
+const SPOKEN_WORD_SHAPE = /^[A-Z]?[a-z]{2,}$/;
+const SPOKEN_WORD_VOWEL = /[aeiouy]/i;
+const COMMON_ENGLISH_LETTER_FOLLOWERS: Readonly<Record<string, string>> = {
+    a: 'bcdefghiklmnprstuvwxyz', b: 'abeilorsu', c: 'acehiklorstuy', d: 'adegilnorsuy', e: 'abcdefghilmnopqrstuvwxy',
+    f: 'aefilortuy', g: 'aeghilmnorsuy', h: 'aeilmnorstuy', i: 'abcdefgiklmnoprstuvxz', j: 'aeou', k: 'aeilnosy',
+    l: 'abcdefgiklmnopstuvy', m: 'abeimnopsuy', n: 'abcdefghiklmnoprstuvwy', o: 'abcdefghiklmnoprstuvwxyz', p: 'aehiloprstuy',
+    q: 'u', r: 'abcdefghiklmnoprstuvwy', s: 'acehiklmnopqstuwy', t: 'acefhilmnorstuwy', u: 'abcdefgilmnoprst', v: 'aeio',
+    w: 'aehinor', x: 'aceiopty', y: 'acdegilmnoprst', z: 'aeio',
+};
+const PLURAL_ENDING = 's';
+const SPOKEN_WORD_UNCOMMON_PAIRS_MAX = 1;
+const ALPHANUMERIC_TOKEN = /^[A-Za-z0-9]+$/;
+const DIGIT_TOKEN = /^[0-9]+$/;
+const ACRONYM_TOKEN = /^[A-Z]+$/;
+const LEADING_LOWER_CASE_LETTER = /^[a-z]$/;
+const VERSION_LETTER = /^[vx]$/;
+const NAME_DIGIT_RUN_MAX_LENGTH = 4;
+const NAME_LONG_WORD_MIN_LENGTH = 5;
+const NAME_WORDS_MIN = 2;
+const NAME_WORDS_MIN_BEFORE_AN_EXTENSION = 1;
+const NAME_WORD_SHARE = 0.5;
+const NAME_WORD_SHARE_BEFORE_AN_EXTENSION = 0.35;
+const NAME_STRAY_SHARE = 0.1;
+const NAME_STRAY_ALLOWANCE = 2;
+const hasLowerCase = (text: string): boolean => /[a-z]/.test(text);
+const hasUpperCase = (text: string): boolean => /[A-Z]/.test(text);
+const hasLetter = (text: string): boolean => /[A-Za-z]/.test(text);
+const hasDigit = (text: string): boolean => /[0-9]/.test(text);
+const hasEveryCharacterClass = (text: string): boolean => hasUpperCase(text) && hasLowerCase(text) && hasDigit(text);
+const mixesCharacterClasses = (text: string): boolean => (hasUpperCase(text) && hasLowerCase(text)) || (hasLetter(text) && hasDigit(text));
+const isHexDigest = (segment: string): boolean => HEX_DIGEST.test(segment);
+const isShortSegment = (segment: string): boolean => segment.length <= BRIDGING_SEGMENT_MAX_LENGTH;
+const readsAsAPlainName = (segment: string): boolean => PLAIN_PATH_SEGMENT.test(segment) && (isShortSegment(segment) || VOWEL.test(segment) || !hasLetter(segment));
+const isCommonLetterPair = (first: string, second: string): boolean => second === PLURAL_ENDING || (COMMON_ENGLISH_LETTER_FOLLOWERS[first] ?? '').includes(second);
+const uncommonLetterPairCount = (word: string): number => {
+    const letters = word.toLowerCase();
+    return Array.from(letters.slice(1)).filter((letter, index) => !isCommonLetterPair(letters.charAt(index), letter)).length;
+};
+const isSpokenWord = (token: string): boolean => SPOKEN_WORD_SHAPE.test(token) && SPOKEN_WORD_VOWEL.test(token) && uncommonLetterPairCount(token) <= SPOKEN_WORD_UNCOMMON_PAIRS_MAX;
+const isLongSpokenWord = (token: string): boolean => token.length >= NAME_LONG_WORD_MIN_LENGTH;
+const isVersionLetter = (token: string, next: string | undefined): boolean => VERSION_LETTER.test(token) && next !== undefined && DIGIT_TOKEN.test(next);
+const isStrayNameToken = (token: string, index: number, tokens: readonly string[]): boolean => {
+    if (DIGIT_TOKEN.test(token))
+        return token.length > NAME_DIGIT_RUN_MAX_LENGTH;
+    if (ACRONYM_TOKEN.test(token) || isSpokenWord(token))
+        return false;
+    if (index === 0 && LEADING_LOWER_CASE_LETTER.test(token))
+        return false;
+    return !isVersionLetter(token, tokens[index + 1]);
+};
+const isAlphanumericToken = (token: string): boolean => ALPHANUMERIC_TOKEN.test(token);
+const nameTokensOf = (segment: string): readonly string[] => segment.match(NAME_TOKEN) ?? [];
+const readsAsACodeName = (segment: string, beforeAnExtension: boolean): boolean => {
+    const tokens = nameTokensOf(segment);
+    if (!tokens.every(isAlphanumericToken))
+        return false;
+    const words = tokens.filter(isSpokenWord);
+    const strayLength = tokens.filter(isStrayNameToken).join('').length;
+    const wordShare = words.join('').length / segment.length;
+    return words.some(isLongSpokenWord)
+        && words.length >= (beforeAnExtension ? NAME_WORDS_MIN_BEFORE_AN_EXTENSION : NAME_WORDS_MIN)
+        && wordShare >= (beforeAnExtension ? NAME_WORD_SHARE_BEFORE_AN_EXTENSION : NAME_WORD_SHARE)
+        && strayLength <= Math.max(NAME_STRAY_ALLOWANCE, NAME_STRAY_SHARE * segment.length);
+};
+const readsAsAName = (segment: string, beforeAnExtension: boolean): boolean => !isHexDigest(segment) && (readsAsAPlainName(segment) || readsAsACodeName(segment, beforeAnExtension));
+const segmentLooksOpaque = (segment: string, beforeAnExtension: boolean): boolean => segment.length > 0 && !readsAsAName(segment, beforeAnExtension);
+const spokenWordShare = (segments: readonly string[]): number => {
+    const characters = segments.join('').length;
+    const inWords = segments.flatMap(nameTokensOf).filter(isSpokenWord).join('').length;
+    return characters === 0 ? 0 : inWords / characters;
+};
+const readsLikeRandomCharacters = (segments: readonly string[]): boolean => {
+    const joined = segments.join('');
+    const wordShare = spokenWordShare(segments);
+    return (hasEveryCharacterClass(joined) && wordShare < WORD_SHARE_OF_A_SECRET_WITH_EVERY_CLASS)
+        || (mixesCharacterClasses(joined) && wordShare < WORD_SHARE_OF_A_SECRET);
+};
+const isLongLettersAndDigitsWithoutWords = (segment: string): boolean => segment.length >= OPAQUE_SEGMENT_MIN_LENGTH && hasLetter(segment) && hasDigit(segment) && spokenWordShare([segment]) < NAME_WORD_SHARE;
+const stretchLooksLikeASecret = (segments: readonly string[]): boolean => segments.some(isLongLettersAndDigitsWithoutWords)
+    || segments.some(isHexDigest)
+    || (segments.join('').length >= OPAQUE_STRETCH_MIN_LENGTH && readsLikeRandomCharacters(segments));
+const shownStretch = (segments: readonly string[]): string => stretchLooksLikeASecret(segments) ? DISPLAYED_REDACTION : segments.join(PATH_SEPARATOR);
+type PathSegmentKind = 'opaque' | 'bridge' | 'plain';
+const pathSegmentKind = (segment: string, beforeAnExtension: boolean): PathSegmentKind => {
+    if (segmentLooksOpaque(segment, beforeAnExtension))
+        return 'opaque';
+    return isShortSegment(segment) ? 'bridge' : 'plain';
+};
+const displayedPathSegments = (segments: readonly string[], beforeAnExtension: boolean): string => {
+    const shown: string[] = [];
+    let stretch: string[] = [];
+    let bridge: string[] = [];
+    const closeStretch = (): void => {
+        if (stretch.length > 0)
+            shown.push(shownStretch(stretch));
+        shown.push(...bridge);
+        stretch = [];
+        bridge = [];
+    };
+    segments.forEach((segment, index) => {
+        const kind = pathSegmentKind(segment, beforeAnExtension && index === segments.length - 1);
+        if (kind === 'bridge')
+            bridge.push(segment);
+        else if (kind === 'plain') {
+            closeStretch();
+            shown.push(segment);
+        }
+        else {
+            if (stretch.length === 0)
+                shown.push(...bridge);
+            else
+                stretch.push(...bridge);
+            stretch.push(segment);
+            bridge = [];
+        }
+    });
+    closeStretch();
+    return shown.join(PATH_SEPARATOR);
+};
+const endsInRedaction = (shown: string): boolean => shown.endsWith(DISPLAYED_REDACTION);
+const isFollowedByAFileExtension = (text: string, end: number): boolean => FILE_EXTENSION_AHEAD.test(text.slice(end));
+const displayedOpaqueRun = (run: string, offset: number, text: string): string => {
+    const padding = BASE64_PADDING.exec(run)?.[0] ?? '';
+    const beforeAnExtension = padding.length === 0 && isFollowedByAFileExtension(text, offset + run.length);
+    const shown = displayedPathSegments(run.slice(0, run.length - padding.length).split(PATH_SEPARATOR), beforeAnExtension);
+    return endsInRedaction(shown) ? shown : shown + padding;
+};
+const readsAsAnUpperCaseWord = (piece: string): boolean => {
+    const letters = UPPER_CASE_WORD_PIECE.exec(piece)?.[1];
+    return letters !== undefined && readsAsAName(letters.toLowerCase(), false);
+};
+const urlSafePieceReadsAsAName = (piece: string): boolean => piece.length === 0 || isShortSegment(piece) || readsAsAName(piece, false) || readsAsAnUpperCaseWord(piece);
+const displayedUrlSafeRun = (run: string): string => {
+    if (!URL_SAFE_SEPARATOR.test(run) || UUID.test(run))
+        return run;
+    const pieces = run.split(URL_SAFE_SEPARATOR);
+    if (pieces.every(urlSafePieceReadsAsAName))
+        return run;
+    return stretchLooksLikeASecret(pieces) ? DISPLAYED_REDACTION : run;
+};
+const redactOpaqueStretchesForDisplay = (text: string): string => text.replace(URL_SAFE_RUN, displayedUrlSafeRun).replace(BASE64_ALPHABET_RUN, displayedOpaqueRun);
 const applyRedactionRules = (rules: readonly RedactionRule[], text: string): string => rules.reduce((acc, rule) => acc.replace(rule.pattern, rule.replacement), text);
 export const redactSecrets = (text: string): string => applyRedactionRules(SECRET_REDACTION_RULES, text);
 export const containsCredentialToken = (text: string): boolean => applyRedactionRules(CREDENTIAL_TOKEN_RULES, text) !== text;
 export const redactSecretsFromContent = (text: string): string => applyRedactionRules(CUT_OFF_TEXT_REDACTION_RULES, text);
 export const redactSecretsDeep = (text: string): string => redactSecrets(text).replace(HIGH_ENTROPY_RULE.pattern, HIGH_ENTROPY_RULE.replacement);
+export const redactSecretsForDisplay = (text: string): string => redactOpaqueStretchesForDisplay(redactSecrets(text));
 const REDACTION_MARK = '[redacted';
 export const textCarriesARedaction = (text: string): boolean => text.includes(REDACTION_MARK);
