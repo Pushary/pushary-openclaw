@@ -56,10 +56,16 @@ describe('the approval question', () => {
   it('redacts a credential value by its name, at any depth and whatever it holds', () => {
     const question = questionOf({
       toolName: 'gateway',
-      params: { action: 'config.patch', auth: { password: 'correct horse battery staple', clientSecret: 'a value; with symbols & spaces', token: { value: 'nested value' } }, headers: [{ 'X-Api-Key': 42424242 }] },
+      params: { action: 'config.patch', gateway: { password: 'correct horse battery staple', clientSecret: 'a value; with symbols & spaces', token: { value: 'nested value' } }, headers: [{ 'X-Api-Key': 42424242 }] },
     })
     assert.doesNotMatch(outgoingTextOf(question), /correct horse|with symbols|nested value|42424242/)
-    assert.equal(question.actionBody, '{"action":"config.patch","auth":{"password":"[redacted]","clientSecret":"[redacted]","token":"[redacted]"},"headers":[{"X-Api-Key":"[redacted]"}]}')
+    assert.equal(question.actionBody, '{"action":"config.patch","gateway":{"password":"[redacted]","clientSecret":"[redacted]","token":"[redacted]"},"headers":[{"X-Api-Key":"[redacted]"}]}')
+  })
+
+  it('redacts a value held under auth or pass, as it does under any credential name', () => {
+    const question = questionOf({ toolName: 'gateway', params: { action: 'login', auth: { user: 'ada', secret: 'hunter2hunter2' }, db_pass: 'correct-horse' } })
+    assert.doesNotMatch(outgoingTextOf(question), /hunter2hunter2|correct-horse/)
+    assert.equal(question.actionBody, '{"action":"login","auth":"[redacted]","db_pass":"[redacted]"}')
   })
 
   it('describes a tool without a command by its parameters', () => {
