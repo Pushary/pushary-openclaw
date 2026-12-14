@@ -139,6 +139,9 @@ const ESCAPE_SEQUENCES: readonly EscapeSequence[] = [
     { introducer: '%', tail: /^[0-9A-Fa-f]{2}/ },
 ];
 const SENT_URL_SAFE_OPAQUE_MIN_LENGTH = 20;
+const SENT_LETTERS_AND_DIGITS_KEY_MIN_LENGTH = 32;
+const SENT_LETTERS_AND_DIGITS_KEY_MAX_LENGTH = 39;
+const SENT_LETTERS_AND_DIGITS_KEY_RUN = new RegExp(`(?<![A-Za-z0-9+_-])[A-Za-z0-9]{${SENT_LETTERS_AND_DIGITS_KEY_MIN_LENGTH},${SENT_LETTERS_AND_DIGITS_KEY_MAX_LENGTH}}(?![A-Za-z0-9+=_-])`, 'g');
 const HEX_DIGEST = /^[0-9a-f]{32,}$/i;
 const FILE_EXTENSION_AHEAD = /^\.[A-Za-z][A-Za-z0-9]{0,6}(?![A-Za-z0-9])/;
 const PATH_SEPARATOR = '/';
@@ -315,10 +318,21 @@ const sentUrlSafeRun = (run: string, offset: number, text: string): string => {
     return run.slice(0, tailLength) + sentUrlSafeRunJudgedWhole(run.slice(tailLength));
 };
 const sentHexDigestRun = (run: string): string => (hasLetter(run) && hasDigit(run) ? DISPLAYED_REDACTION : run);
+const lettersAndDigitsKeyLooksLikeASecret = (key: string): boolean => key.length >= SENT_LETTERS_AND_DIGITS_KEY_MIN_LENGTH &&
+    hasLetter(key) &&
+    hasDigit(key) &&
+    segmentLooksOpaque(key, false) &&
+    stretchLooksLikeASecret([key]);
+const sentLettersAndDigitsKeyRun = (run: string, offset: number, text: string): string => {
+    const tailLength = escapeTailLength(run, offset, text);
+    const key = run.slice(tailLength);
+    return lettersAndDigitsKeyLooksLikeASecret(key) ? run.slice(0, tailLength) + DISPLAYED_REDACTION : run;
+};
 const redactOpaqueTokensForSending = (text: string): string => text
     .replace(URL_SAFE_RUN, sentUrlSafeRun)
     .replace(SENT_HEX_DIGEST_RUN, sentHexDigestRun)
-    .replace(HIGH_ENTROPY_RULE.pattern, HIGH_ENTROPY_RULE.replacement);
+    .replace(HIGH_ENTROPY_RULE.pattern, HIGH_ENTROPY_RULE.replacement)
+    .replace(SENT_LETTERS_AND_DIGITS_KEY_RUN, sentLettersAndDigitsKeyRun);
 const applyRedactionRule = (text: string, { pattern, replacement }: RedactionRule): string => typeof replacement === 'string' ? text.replace(pattern, replacement) : text.replace(pattern, replacement);
 const applyRedactionRules = (rules: readonly RedactionRule[], text: string): string => rules.reduce(applyRedactionRule, text);
 export const redactSecrets = (text: string): string => applyRedactionRules(SECRET_REDACTION_RULES, text);
