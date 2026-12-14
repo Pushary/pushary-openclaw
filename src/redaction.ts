@@ -59,7 +59,8 @@ const redactJwtsInDottedRun = (run: string): string => {
 const SWITCH_VALUE = String.raw `(?:true|false|yes|no|on|off|none|[0-9])`;
 const DISPLAYED_SWITCH_VALUE_END = String.raw `(?![^\s&;|),])`;
 const CUT_OFF_SWITCH_VALUE_END = String.raw `(?!\S)`;
-const credentialName = (switchValueEnd: string): string => String.raw `(?:authorization|secret|token|password|passwd|passphrase|(?<![A-Za-z])(?:pass|auth)(?==(?!${SWITCH_VALUE}${switchValueEnd}))|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key)["']?`;
+const SHELL_FOLDER_OR_VARIABLE_VALUE = String.raw `(?:(?:\$(?:\{[A-Za-z_]\w*\}|\(pwd\)|[A-Za-z_]\w*)|~|\.{1,2})(?:/[\w.@~/-]*)?|/[\w.@~/-]*)(?![^\s&;|)'"]|[)'"]+[^\s,}\]&;|)'"])`;
+const credentialName = (switchValueEnd: string): string => String.raw `(?:authorization|secret|token|password|passwd|passphrase|(?:(?<![A-Za-z])(?:pass|auth|sshpass)|(?<=_)pwd(?!=${SHELL_FOLDER_OR_VARIABLE_VALUE}))(?==(?!${SWITCH_VALUE}${switchValueEnd}))|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key)["']?`;
 const CREDENTIAL_KEY = String.raw `${credentialName(CUT_OFF_SWITCH_VALUE_END)}\s*[=:]\s*`;
 const DISPLAYED_CREDENTIAL_KEY = String.raw `${credentialName(DISPLAYED_SWITCH_VALUE_END)}(?:[ \t]*:[ \t]*|[ \t]+=[ \t]*|=)`;
 const SHELL_INERT_UNIT = String.raw `(?:[A-Za-z0-9_\-./+=:@%^!#]|\\[^\s'"])`;
@@ -90,7 +91,7 @@ const curlUserPasswordRule = (shapes: LooseSecretShapes): RedactionRule => {
     };
 };
 const opensslPassphraseRule = (shapes: LooseSecretShapes): RedactionRule => ({
-    pattern: new RegExp(String.raw `((?<![\w-])-pass(?:in|out)?${shapes.separator}+pass:)(["']?)${shapes.passwordArgument}`, 'g'),
+    pattern: new RegExp(String.raw `((?<![\w-])-pass(?:in|out|word)?${shapes.separator}+pass:)(["']?)${shapes.passwordArgument}`, 'g'),
     replacement: '$1$2[redacted]',
 });
 const sshpassPasswordRule = (shapes: LooseSecretShapes): RedactionRule => ({
