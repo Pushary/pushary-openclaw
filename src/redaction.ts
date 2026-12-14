@@ -69,13 +69,21 @@ const URL_SCHEME = String.raw `[a-z][a-z0-9+.-]{0,63}`;
 const AUTHORIZATION_SCHEME = String.raw `(?:basic|digest|token|negotiate|ntlm)`;
 const COMMAND_WORDS_BEFORE_PASSWORD_FLAG_LIMIT = 12;
 const CURL_SHORT_FLAGS_BEFORE_USER_FLAG_LIMIT = 8;
-const curlUserFlag = (shapes: LooseSecretShapes): string => String.raw `${shapes.separator}+(?:-[A-Za-z0-9#]{0,${CURL_SHORT_FLAGS_BEFORE_USER_FLAG_LIMIT}}[uU]${shapes.separator}*|--(?:proxy-)?user(?:${shapes.separator}+|=))["']?[^\s:'"]*:`;
-const SHELL_WORD_CHARACTER = String.raw `[^\s|;&<>()]`;
+const COMMAND_LINE_CONTINUATION = String.raw `\\\r?\n`;
+const BACKSLASH_ENDING_A_LINE = String.raw `\\(?=\r?\n)`;
+const BACKSLASH_NOT_ENDING_A_LINE = String.raw `\\(?!\r?\n)`;
+const COMMAND_LINE_SEPARATOR = String.raw `(?:[ \t]|${COMMAND_LINE_CONTINUATION})`;
+const curlLineSeparator = (shapes: LooseSecretShapes): string => String.raw `(?:${shapes.separator}|${COMMAND_LINE_CONTINUATION})`;
+const curlUserFlag = (shapes: LooseSecretShapes): string => {
+    const separator = curlLineSeparator(shapes);
+    return String.raw `${separator}+(?:-[A-Za-z0-9#]{0,${CURL_SHORT_FLAGS_BEFORE_USER_FLAG_LIMIT}}[uU]${separator}*|--(?:proxy-)?user(?:${separator}+|=))["']?[^\s:'"]*:`;
+};
+const SHELL_WORD_CHARACTER = String.raw `(?:[^\s|;&<>()\\]|${BACKSLASH_NOT_ENDING_A_LINE})`;
 const commandWordsBeforePasswordFlag = (separator: string): string => String.raw `(?:${separator}+${SHELL_WORD_CHARACTER}+){0,${COMMAND_WORDS_BEFORE_PASSWORD_FLAG_LIMIT}}?`;
 const curlUserPasswordRule = (shapes: LooseSecretShapes): RedactionRule => {
-    const wordsBeforeUserFlag = commandWordsBeforePasswordFlag(shapes.separator);
+    const wordsBeforeUserFlag = commandWordsBeforePasswordFlag(curlLineSeparator(shapes));
     const userPassword = String.raw `${curlUserFlag(shapes)}["']?${shapes.passwordArgument}`;
-    const everyUserPassword = new RegExp(String.raw `(?<!${shapes.separator})(${curlUserFlag(shapes)})(["']?)${shapes.passwordArgument}`, 'g');
+    const everyUserPassword = new RegExp(String.raw `(?<!${curlLineSeparator(shapes)}|${BACKSLASH_ENDING_A_LINE})(${curlUserFlag(shapes)})(["']?)${shapes.passwordArgument}`, 'g');
     return {
         pattern: new RegExp(String.raw `\bcurl(?:${wordsBeforeUserFlag}${userPassword})+`, 'g'),
         replacement: (command: string): string => command.replace(everyUserPassword, '$1$2[redacted]'),
@@ -92,7 +100,6 @@ const sshpassPasswordRule = (shapes: LooseSecretShapes): RedactionRule => ({
 const MYSQL_CLIENT_COMMAND = String.raw `(?:mysql|mariadb)(?:-?(?:dump|admin|import|check|show|slap|binlog))?`;
 const MYSQL_GLUED_PASSWORD_FLAG = '-p';
 const REDIS_CLI_COMMAND = 'redis-cli';
-const COMMAND_LINE_SEPARATOR = String.raw `(?:[ \t]|\\\r?\n)`;
 const REDIS_CLI_PASSWORD_FLAG = String.raw `(?:-a|--pass)${COMMAND_LINE_SEPARATOR}+`;
 const passwordAfterCommandFlagRule = (command: string, flagBeforePassword: string, shapes: LooseSecretShapes): RedactionRule => {
     const flagPassword = String.raw `${COMMAND_LINE_SEPARATOR}+${flagBeforePassword}["']?${shapes.passwordArgument}(?:["']${SHELL_WORD_CHARACTER}*)?`;
@@ -128,7 +135,7 @@ const CUT_OFF_SECRET_SHAPES: LooseSecretShapes = {
     privateKeyBody: String.raw `[\s\S]*?`,
     urlPassword: String.raw `[^\s@/]+`,
     authorizationValue: String.raw `\S+`,
-    passwordArgument: String.raw `\S+`,
+    passwordArgument: String.raw `(?:[^\s\\]|${BACKSLASH_NOT_ENDING_A_LINE})+`,
     credentialAssignment: credentialAssignmentRule(CREDENTIAL_KEY, String.raw `(?:\\[\s\S]|[^"\\])*(?:"|\\?$)`, "[^']*(?:'|$)", String.raw `\S+`),
 };
 const credentialTokenRules = (shapes: LooseSecretShapes): readonly RedactionRule[] => [
