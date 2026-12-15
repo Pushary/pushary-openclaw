@@ -140,6 +140,7 @@ const passwordAfterRedactedPwdCommandRule = (shapes: LooseSecretShapes): Redacti
 const REGISTRY_LOGIN_COMMAND = String.raw `(?:docker|podman)${COMMAND_LINE_SEPARATOR}+login`;
 const MONGO_CLIENT_COMMAND = String.raw `mongo(?:sh|dump|restore|export|import|stat|top|files)?`;
 const PASSWORD_FLAG_WITH_VALUE = String.raw `(?:-p|--password)(?:${COMMAND_LINE_SEPARATOR}+|=)`;
+const GLUED_PASSWORD_FLAG = String.raw `-p`;
 const REDIS_AUTH_COMMAND = String.raw `[Aa][Uu][Tt][Hh]`;
 const REDIS_AUTH_ARGUMENTS_LIMIT = 2;
 const redisCliAuthRule = (): RedactionRule => ({
@@ -219,6 +220,8 @@ const secretRedactionRules = (shapes: LooseSecretShapes): readonly RedactionRule
     passwordAfterCommandFlagRule(MONGO_CLIENT_COMMAND, PASSWORD_FLAG_WITH_VALUE, shapes),
     redisCliAuthRule(),
     assignedOpensslPassphraseRule(shapes),
+    passwordAfterCommandFlagRule(REGISTRY_LOGIN_COMMAND, GLUED_PASSWORD_FLAG, shapes),
+    passwordAfterCommandFlagRule(MONGO_CLIENT_COMMAND, GLUED_PASSWORD_FLAG, shapes),
 ];
 export const SECRET_REDACTION_RULES: readonly RedactionRule[] = secretRedactionRules(DISPLAYED_SECRET_SHAPES);
 const CREDENTIAL_TOKEN_RULES: readonly RedactionRule[] = credentialTokenRules(DISPLAYED_SECRET_SHAPES);
